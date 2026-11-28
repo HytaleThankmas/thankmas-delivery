@@ -11,7 +11,7 @@ import com.hypixel.hytale.server.core.modules.entity.player.PlayerSkinComponent;
 import com.hypixel.hytale.server.core.universe.Universe;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
-import com.hypixel.hytale.server.npc.entities.NPCEntity;
+import com.hypixel.hytale.server.npc.components.NPCComponent;
 import com.hypixel.hytale.server.npc.role.Role;
 
 import javax.annotation.Nonnull;
@@ -83,7 +83,7 @@ public final class DeliveryNpcAppearanceHelper {
             }
 
             // Non-Player NPC -> Icons/ModelsGenerated/<Appearance>.png
-            NPCEntity npc = store.getComponent(ref, NPCEntity.getComponentType());
+            NPCComponent npc = store.getComponent(ref, NPCComponent.getComponentType());
             if (npc != null) {
                 Role role = npc.getRole();
                 if (role != null) {

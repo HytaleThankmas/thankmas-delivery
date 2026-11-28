@@ -845,7 +845,7 @@ public final class DeliveryService {
             return "Required delivery assets became unavailable. Contact an administrator.";
         }
         Vector3d position = assignment.lastParcelPosition;
-        if (position != null && position.y < ChunkUtil.MIN_ENTITY_Y) {
+        if (position != null && position.y < -100) {
             return "Your parcel fell outside the world.";
         }
         if (!assignment.session.isCarried() && position != null
