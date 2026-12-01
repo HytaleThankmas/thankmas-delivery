@@ -90,6 +90,35 @@ public final class DeliveryService {
     private final DeliveryRecipientRegistry recipients;
     private final ScheduledExecutorService retries = Executors.newSingleThreadScheduledExecutor(r -> new Thread(r, "thankmasDelivery-retry"));
     private volatile boolean closing;
+    private volatile @Nullable DispatcherDialogueHandler dispatcherDialogueHandler;
+    private volatile @Nullable CoinDepositor coinDepositor;
+    private static final int COINS_PER_POINT = 25;
+
+    @FunctionalInterface
+    public interface CoinDepositor {
+        void deposit(Ref<EntityStore> playerRef, Store<EntityStore> store, int coins);
+    }
+
+    public void setCoinDepositor(@Nullable CoinDepositor depositor) {
+        this.coinDepositor = depositor;
+    }
+
+    @FunctionalInterface
+    public interface DispatcherDialogueHandler {
+        void open(
+            PlayerRef player,
+            Ref<EntityStore> npc,
+            String npcName,
+            String greeting,
+            boolean hasActiveParcel,
+            boolean canOffer,
+            @Nullable String unavailableReason
+        );
+    }
+
+    public void setDispatcherDialogueHandler(@Nullable DispatcherDialogueHandler handler) {
+        this.dispatcherDialogueHandler = handler;
+    }
 
     public boolean reserveRecipient(String id) {
         return recipients.reserve(id);
@@ -235,22 +264,70 @@ public final class DeliveryService {
                 return;
             }
             conversations.put(player.getUuid(), new DispatcherConversation(npc, offers == null ? null : offers.token()));
+            DispatcherDialogueHandler handler = this.dispatcherDialogueHandler;
+            if (handler != null) {
+                handler.open(
+                    player,
+                    npc,
+                    marker.name(),
+                    greeting,
+                    profile.active() != null,
+                    offers != null,
+                    unavailableReason(world)
+                );
+                return;
+            }
             tell(player, marker.name() + ": " + greeting);
             if (offers != null) {
-                // Open UI
-                Ref<EntityStore> ref = player.getReference();
-                if (ref != null && ref.isValid()) {
-                    Store<EntityStore> playerStore = ref.getStore();
-                    Player playerEntity = playerStore.getComponent(ref, Player.getComponentType());
-                    if (playerEntity != null) {
-                        DeliveryPage page = new DeliveryPage(player, this, offers.summaries());
-                        playerEntity.getPageManager().openCustomPage(ref, playerStore, page);
-                    }
-                }
+                openDeliveryPage(player, offers);
             } else {
                 tell(player, profile.active() != null ? deliver(player) : unavailableReason(world));
             }
         });
+    }
+
+    public void openDispatcherOffers(PlayerRef player, Ref<EntityStore> npc) {
+        if (!isDispatcherInReach(player, npc) || departingPlayers.contains(player)) {
+            return;
+        }
+        World world = npc.getStore().getExternalData().getWorld();
+        DeliveryNpc marker = npc.getStore().getComponent(npc, npcType);
+        Profile profile = deliveries.profile(player.getUuid(), player.getUsername());
+        if (profile.active() != null) {
+            Ref<EntityStore> ref = player.getReference();
+            if (ref != null && ref.isValid()) {
+                openActiveDeliveryPage(ref.getStore(), ref, player);
+            }
+            return;
+        }
+        Set<String> eligible = eligibleRecipients(world);
+        if (eligible.isEmpty() || !DeliveryAssets.missing().isEmpty()) {
+            tell(player, unavailableReason(world));
+            return;
+        }
+        int dispatcherBonus = marker != null ? marker.getBonusPoints() : 0;
+        operation(player, world, () -> {
+            deliveries.talked(player.getUuid(), player.getUsername());
+            return deliveries.offers(player.getUuid(), player.getUsername(), dispatcherBonus, eligible);
+        }, offers -> {
+            if (!isDispatcherInReach(player, npc) || offers == null) {
+                return;
+            }
+            conversations.put(player.getUuid(), new DispatcherConversation(npc, offers.token()));
+            openDeliveryPage(player, offers);
+        });
+    }
+
+    private void openDeliveryPage(PlayerRef player, DeliveryStore.Offers offers) {
+        Ref<EntityStore> ref = player.getReference();
+        if (ref != null && ref.isValid()) {
+            Store<EntityStore> playerStore = ref.getStore();
+            Player playerEntity = playerStore.getComponent(ref, Player.getComponentType());
+            if (playerEntity != null) {
+                DeliveryPage page = new DeliveryPage(player, this, offers.summaries());
+                playerEntity.getPageManager().openCustomPage(ref, playerStore, page);
+            }
+        }
     }
 
     private boolean isDispatcherInReach(PlayerRef player, Ref<EntityStore> npc) {
@@ -668,6 +745,9 @@ public final class DeliveryService {
                 } else {
                     totalPoints = (int) deliveries.profile(player.getUuid(), player.getUsername()).score();
                 }
+                if (earnedPoints > 0) {
+                    awardDeliveryCoins(player, playerRef, store, earnedPoints);
+                }
             } else {
                 totalPoints = (int) deliveries.profile(player.getUuid(), player.getUsername()).score();
             }
@@ -675,6 +755,16 @@ public final class DeliveryService {
                 + totalPoints + ". Effects removed.");
             celebrateRecipient(recipientNpc);
         });
+    }
+
+    private void awardDeliveryCoins(PlayerRef player, Ref<EntityStore> playerRef, Store<EntityStore> store, int earnedPoints) {
+        int coins = earnedPoints * COINS_PER_POINT;
+        CoinDepositor depositor = this.coinDepositor;
+        if (coins <= 0 || depositor == null) {
+            return;
+        }
+        depositor.deposit(playerRef, store, coins);
+        tell(player, "Earned " + coins + " coins for your delivery!");
     }
 
     /** Plays the recipient's chosen celebration, or a random one if none is set. */
