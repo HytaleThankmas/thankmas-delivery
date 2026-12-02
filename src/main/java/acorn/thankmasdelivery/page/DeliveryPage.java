@@ -66,7 +66,7 @@ public class DeliveryPage extends InteractiveCustomUIPage<DeliveryPage.DeliveryP
 
                 commandBuilder.set(slotPath + " #ParcelTitle.Text", parcelTitle);
 
-                commandBuilder.set(slotPath + " #PointsTitle.Text", "Points: " + summary.points());
+                commandBuilder.set(slotPath + " #PointsTitle.Text", String.valueOf(summary.points()));
                 if (summary.bonusPoints() > 0) {
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Text", " +" + summary.bonusPoints());
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Visible", true);
@@ -75,21 +75,12 @@ public class DeliveryPage extends InteractiveCustomUIPage<DeliveryPage.DeliveryP
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Visible", false);
                 }
                 commandBuilder.set(slotPath + " #ParcelImage.ItemId", DeliveryAssets.parcelItemId(i + 1));
-                if(summary.positive() == 0 )
-                {
-                    commandBuilder.set(slotPath + " #PositiveText.Visible",false);
-                }
-                if(summary.neutral() == 0 )
-                {
-                    commandBuilder.set(slotPath + " #NeutralText.Visible",false);
-                }
-                if(summary.negative() == 0 )
-                {
-                    commandBuilder.set(slotPath + " #PositiveText2.Visible",false);
-                }
-                commandBuilder.set(slotPath + " #PositiveText.Text", "Positive: " + summary.positive());
-                commandBuilder.set(slotPath + " #NeutralText.Text", "Neutral: " + summary.neutral());
-                commandBuilder.set(slotPath + " #PositiveText2.Text", "Negative: " + summary.negative());
+                commandBuilder.set(slotPath + " #PositiveRow.Visible", summary.positive() > 0);
+                commandBuilder.set(slotPath + " #NeutralRow.Visible", summary.neutral() > 0);
+                commandBuilder.set(slotPath + " #NegativeRow.Visible", summary.negative() > 0);
+                commandBuilder.set(slotPath + " #PositiveText.Text", String.valueOf(summary.positive()));
+                commandBuilder.set(slotPath + " #NeutralText.Text", String.valueOf(summary.neutral()));
+                commandBuilder.set(slotPath + " #NegativeText.Text", String.valueOf(summary.negative()));
 
                 EventData clickData = EventData.of(DeliveryPageData.KEY_OPTION, String.valueOf(i + 1));
                 eventBuilder.addEventBinding(CustomUIEventBindingType.Activating, slotPath + " #ChooseButton", clickData, false);

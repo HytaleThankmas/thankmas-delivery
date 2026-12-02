@@ -82,7 +82,6 @@ public class ActiveDeliveryPage extends InteractiveCustomUIPage<ActiveDeliveryPa
         commandBuilder.clear("#ChosenGiftSlotWrapper");
         commandBuilder.append("#ChosenGiftSlotWrapper", UI_SLOT_PATH);
 
-        String parcelTitle;
         int points;
         String positiveText;
         String neutralText;
@@ -93,12 +92,11 @@ public class ActiveDeliveryPage extends InteractiveCustomUIPage<ActiveDeliveryPa
 
         if (run != null) {
             DeliveryOption option = run.option();
-            parcelTitle = "Active Parcel";
             points = option != null ? option.points() : 0;
             Set<DeliveryEffect> effects = option != null ? option.effects() : Set.of();
-            positiveText = formatEffects("Positive", effects, DeliveryEffectCategory.POSITIVE);
-            neutralText = formatEffects("Neutral", effects, DeliveryEffectCategory.NEUTRAL);
-            negativeText = formatEffects("Negative", effects, DeliveryEffectCategory.NEGATIVE);
+            positiveText = effectNames(effects, DeliveryEffectCategory.POSITIVE);
+            neutralText = effectNames(effects, DeliveryEffectCategory.NEUTRAL);
+            negativeText = effectNames(effects, DeliveryEffectCategory.NEGATIVE);
         }
         else return;
 
@@ -116,9 +114,9 @@ public class ActiveDeliveryPage extends InteractiveCustomUIPage<ActiveDeliveryPa
             return;
         }
 
-        commandBuilder.set("#ChosenGiftSlotWrapper #ParcelTitle.Text", parcelTitle);
+        eventBuilder.addEventBinding(CustomUIEventBindingType.Activating, "#Close", EventData.of(ActiveDeliveryPageData.KEY_ACTION, "close"), false);
         int bonusPoints = (run != null && !run.testMode()) ? run.bonusPoints() : 0;
-        commandBuilder.set("#ChosenGiftSlotWrapper #PointsTitle.Text", "Points: " + points);
+        commandBuilder.set("#ChosenGiftSlotWrapper #PointsTitle.Text", String.valueOf(points));
         if (bonusPoints > 0) {
             commandBuilder.set("#ChosenGiftSlotWrapper #BonusPointsTitle.Text", " +" + bonusPoints);
             commandBuilder.set("#ChosenGiftSlotWrapper #BonusPointsTitle.Visible", true);
@@ -140,6 +138,11 @@ public class ActiveDeliveryPage extends InteractiveCustomUIPage<ActiveDeliveryPa
         }
         eventBuilder.addEventBinding(CustomUIEventBindingType.Activating, "#CancelDeliveryButton",
             EventData.of(ActiveDeliveryPageData.KEY_ACTION, "Cancel"), false);
+    }
+
+    private static String effectNames(Set<DeliveryEffect> effects, DeliveryEffectCategory category) {
+        List<String> names = effects.stream().filter(e -> e.category() == category).map(DeliveryEffect::displayName).toList();
+        return names.isEmpty() ? "None" : String.join(", ", names);
     }
 
     public static String formatEffects(String categoryHeader, Set<DeliveryEffect> effects, DeliveryEffectCategory category) {
@@ -164,6 +167,10 @@ public class ActiveDeliveryPage extends InteractiveCustomUIPage<ActiveDeliveryPa
         @Nonnull ActiveDeliveryPageData data
     ) {
         super.handleDataEvent(ref, store, data);
+        if ("close".equals(data.getAction())) {
+            close();
+            return;
+        }
         if (!"Cancel".equals(data.getAction())) {
             return;
         }
