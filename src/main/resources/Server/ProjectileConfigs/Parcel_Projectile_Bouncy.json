@@ -1,0 +1,14 @@
+{
+  "Parent": "Parcel_Projectile",
+  "Physics": {
+    "Type": "Standard",
+    "Gravity": 20,
+    "TerminalVelocityAir": 50,
+    "TerminalVelocityWater": 15,
+    "RotationMode": "VelocityDamped",
+    "SticksVertically": false,
+    "Bounciness": 0.8,
+    "BounceCount": 5,
+    "BounceLimit": 0.02
+  }
+}

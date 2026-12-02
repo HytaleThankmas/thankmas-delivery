@@ -22,6 +22,7 @@ final class DeliveryAssignment {
     final Set<Ref<EntityStore>> parcelEntities = ConcurrentHashMap.newKeySet();
     volatile Vector3d lastParcelPosition;
     long missingCarriedSince;
+    long nextButterfingersDrop;
 
     DeliveryAssignment(DeliverySession session, PlayerRef player, DeliveryStore.Run run, World world) {
         this.session = session;

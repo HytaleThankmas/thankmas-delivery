@@ -1,0 +1,13 @@
+{
+  "Parent": "Parcel",
+  "Icon": "Icons/ItemsGenerated/Furniture_Christmas_Chest_Small_Red.png",
+  "BlockType": {
+    "CustomModelTexture": [
+      {
+        "Texture": "Blocks/Decorative_Sets/Christmas/Chest_Small_Textures/Red.png",
+        "Weight": 1
+      }
+    ],
+    "TextureComputedColor": "#802212"
+  }
+}

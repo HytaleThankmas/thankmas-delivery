@@ -104,11 +104,16 @@ Group #ActiveDeliveryContainer {
           Padding: (Horizontal: 20, Vertical: 10);
 
           Label #InstructionsText {
-            Text: "Hand the parcel to the recipient using F, or throw it directly at them.";
+            Text: "Press F to hand the parcel to its recipient, or left-click to throw it at them. Press R to view delivery details. Canceling removes the parcel and its effects without awarding points.";
             Anchor: (Width: 400);
             Style: (FontSize: 16, TextColor: $C.@ColorDefaultLabel, Wrap: true, HorizontalAlignment: Start, VerticalAlignment: Center);
           }
         }
+      }
+
+      $C.@CancelTextButton #CancelDeliveryButton {
+        Anchor: (Width: 440, Height: 44, Top: 20);
+        Text: "Cancel Delivery";
       }
     }
   }

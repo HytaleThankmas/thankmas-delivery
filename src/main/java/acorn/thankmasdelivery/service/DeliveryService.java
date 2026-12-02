@@ -166,7 +166,8 @@ public final class DeliveryService {
     ) {
         this.assignmentType = assignmentType;
         this.thrownPresentType = thrownPresentType;
-        this.parcels = new DeliveryParcels(assignmentType, thrownPresentType, ownershipType, activeAssignments, pending::containsKey);
+        this.parcels = new DeliveryParcels(assignmentType, thrownPresentType, ownershipType, activeAssignments,
+            pending::containsKey, this::deliverThrownTo);
         this.npcType = npcType;
         this.pointsType = pointsType;
         this.deliveries = deliveries;
@@ -695,7 +696,7 @@ public final class DeliveryService {
             }
             TransformComponent position = store.getComponent(projectile, TransformComponent.getComponentType());
             if (position == null || tooFar(store.getComponent(ref, TransformComponent.getComponentType()), position.getPosition())) {
-                abandon(assignment, "You moved more than 64 blocks from your parcel.");
+                abandon(assignment, "You moved more than 32 blocks from your parcel.");
                 return;
             }
             completeDelivery(assignment, npc);
@@ -874,6 +875,16 @@ public final class DeliveryService {
     public ThrownPresent beginThrow(Ref<EntityStore> player, ComponentAccessor<EntityStore> accessor) {
         return parcels.beginThrow(player, accessor);
     }
+    public boolean throwPresent(Ref<EntityStore> player, CommandBuffer<EntityStore> buffer) {
+        return parcels.throwPresent(player, buffer);
+    }
+    public void tickButterfingers(Ref<EntityStore> ref, PlayerRef player, CommandBuffer<EntityStore> buffer) {
+        DeliveryAssignment assignment = activeAssignments.get(player.getUuid());
+        if (!closing && !departingPlayers.contains(player) && assignment != null
+            && assignment.world == buffer.getExternalData().getWorld()) {
+            parcels.tickButterfingers(ref, assignment, System.nanoTime(), buffer);
+        }
+    }
     public boolean track(Ref<EntityStore> entity, ThrownPresent parcel) {
         return parcels.track(entity, parcel);
     }
@@ -927,6 +938,7 @@ public final class DeliveryService {
         DeliveryAssignmentState state = store.getComponent(ref, assignmentType);
         if (state != null && state.effectConflict) {
             abandon(assignment, "Another effect or plugin prevented your parcel effects from working. You may choose again.");
+            return;
         }
     }
 
@@ -940,7 +952,7 @@ public final class DeliveryService {
         }
         if (!assignment.session.isCarried() && position != null
             && tooFar(store.getComponent(ref, TransformComponent.getComponentType()), position)) {
-            return "You moved more than 64 blocks from your parcel.";
+            return "You moved more than 32 blocks from your parcel.";
         }
         return null;
     }

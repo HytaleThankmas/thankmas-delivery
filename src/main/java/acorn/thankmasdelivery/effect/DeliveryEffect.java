@@ -70,6 +70,54 @@ public enum DeliveryEffect {
         "Reduces camera sensitivity by 90%",
         DeliveryEffectCategory.NEGATIVE,
         "Parcel_Effect_Stiff_Neck"
+    ),
+    OUT_OF_BREATH(
+        "Out of Breath",
+        "Keeps your stamina empty for this delivery.",
+        DeliveryEffectCategory.NEGATIVE,
+        "Parcel_Effect_Out_Of_Breath"
+    ),
+    SECOND_WIND(
+        "Second Wind",
+        "Keeps your stamina full for this delivery.",
+        DeliveryEffectCategory.POSITIVE,
+        "Parcel_Effect_Second_Wind"
+    ),
+    MOMENTUM(
+        "Momentum",
+        "Builds up to 50% extra speed over five seconds of movement. Stopping resets the boost.",
+        DeliveryEffectCategory.POSITIVE,
+        null
+    ),
+    SLIPPERY(
+        "Slippery",
+        "Makes you skid when stopping or turning sharply on the ground.",
+        DeliveryEffectCategory.NEUTRAL,
+        null
+    ),
+    UNSTABLE_KNEECAPS(
+        "Unstable Kneecaps",
+        "Alternates between 50% extra speed and 40% reduced speed every five seconds.",
+        DeliveryEffectCategory.NEUTRAL,
+        null
+    ),
+    BUTTERFINGERS(
+        "Butterfingers",
+        "Drops your parcel after every 10-15 seconds of carrying it.",
+        DeliveryEffectCategory.NEUTRAL,
+        null
+    ),
+    STICKY_GLOVES(
+        "Sticky Gloves",
+        "Prevents throwing your parcel. Hand it directly to the recipient.",
+        DeliveryEffectCategory.NEUTRAL,
+        null
+    ),
+    BOUNCY_PRESENT(
+        "Bouncy Present",
+        "Makes your thrown parcel rebound up to five times before settling.",
+        DeliveryEffectCategory.NEUTRAL,
+        null
     );
 
     private final String displayName;
