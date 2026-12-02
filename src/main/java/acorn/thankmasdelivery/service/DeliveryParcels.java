@@ -1,8 +1,11 @@
 package acorn.thankmasdelivery.service;
 
+import acorn.thankmasdelivery.asset.DeliveryAssets;
 import acorn.thankmasdelivery.component.DeliveryAssignmentState;
 import acorn.thankmasdelivery.component.DeliveryOwnership;
 import acorn.thankmasdelivery.component.ThrownPresent;
+import acorn.thankmasdelivery.effect.DeliveryEffect;
+import acorn.thankmasdelivery.util.DeliveryMessages;
 import acorn.thankmasdelivery.model.DeliveryIdentity;
 import acorn.thankmasdelivery.model.DeliverySession;
 import acorn.thankmasdelivery.rules.DeliveryPickupRange;
@@ -14,14 +17,21 @@ import com.hypixel.hytale.component.Holder;
 import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.component.RemoveReason;
 import com.hypixel.hytale.component.Store;
+import com.hypixel.hytale.math.vector.Rotation3f;
+import com.hypixel.hytale.math.vector.Transform;
 import com.hypixel.hytale.protocol.BlockMaterial;
 import com.hypixel.hytale.protocol.InteractionType;
+import com.hypixel.hytale.server.core.Message;
 import com.hypixel.hytale.server.core.asset.type.blocktype.config.BlockType;
+import com.hypixel.hytale.server.core.modules.entity.DespawnComponent;
+import com.hypixel.hytale.server.core.modules.entity.component.HeadRotation;
 import com.hypixel.hytale.server.core.modules.entity.component.Interactable;
 import com.hypixel.hytale.server.core.modules.entity.component.TransformComponent;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.interaction.Interactions;
 import com.hypixel.hytale.server.core.modules.interaction.components.CarriedBlock;
+import com.hypixel.hytale.server.core.modules.projectile.ProjectileModule;
+import com.hypixel.hytale.server.core.modules.projectile.config.ProjectileConfig;
 import com.hypixel.hytale.server.core.modules.projectile.config.StandardPhysicsProvider;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
@@ -35,37 +45,43 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 final class DeliveryParcels {
-    private static final String PRESENT_BLOCK_ID = DeliveryService.PRESENT_BLOCK_ID;
     private static final double MAX_PICKUP_DISTANCE_SQUARED = 6 * 6;
     private final ComponentType<EntityStore, DeliveryAssignmentState> assignmentType;
     private final ComponentType<EntityStore, ThrownPresent> thrownPresentType;
     private final ComponentType<ChunkStore, DeliveryOwnership> ownershipType;
     private final ConcurrentMap<UUID, DeliveryAssignment> activeAssignments;
     private final Predicate<UUID> pending;
+    private final BiConsumer<Ref<EntityStore>, Ref<EntityStore>> deliverThrown;
 
     DeliveryParcels(ComponentType<EntityStore, DeliveryAssignmentState> assignmentType,
         ComponentType<EntityStore, ThrownPresent> thrownPresentType,
         ComponentType<ChunkStore, DeliveryOwnership> ownershipType,
-        ConcurrentMap<UUID, DeliveryAssignment> activeAssignments, Predicate<UUID> pending) {
+        ConcurrentMap<UUID, DeliveryAssignment> activeAssignments, Predicate<UUID> pending,
+        BiConsumer<Ref<EntityStore>, Ref<EntityStore>> deliverThrown) {
         this.assignmentType = assignmentType;
         this.thrownPresentType = thrownPresentType;
         this.ownershipType = ownershipType;
         this.activeAssignments = activeAssignments;
         this.pending = pending;
+        this.deliverThrown = deliverThrown;
     }
 
     void equip(Store<EntityStore> store, Ref<EntityStore> ref, DeliveryAssignment assignment) {
         Holder<ChunkStore> holder = ChunkStore.REGISTRY.newHolder();
         holder.putComponent(ownershipType, new DeliveryOwnership(assignment.session.identity()));
-        store.addComponent(ref, CarriedBlock.getComponentType(), new CarriedBlock(PRESENT_BLOCK_ID, holder, null));
+        store.addComponent(ref, CarriedBlock.getComponentType(), new CarriedBlock(DeliveryAssets.parcelItemId(assignment.run.difficulty()), holder, null));
         store.addComponent(ref, assignmentType, new DeliveryAssignmentState(assignment.session.identity(), assignment.session.option()));
     }
 
     DeliveryIdentity identityOf(CarriedBlock block) {
-        if (block == null || !PRESENT_BLOCK_ID.equals(block.getBlockTypeKey()) || block.getHolder() == null) {
+        if (block == null || block.getBlockTypeKey() == null
+            || !DeliveryAssets.PARCEL_ITEM_IDS.contains(block.getBlockTypeKey()) || block.getHolder() == null) {
             return null;
         }
         DeliveryOwnership ownership = block.getHolder().getComponent(ownershipType);
@@ -97,6 +113,11 @@ final class DeliveryParcels {
             return null;
         }
         DeliverySession session = session(identity);
+        if (session != null && session.option().effects().contains(DeliveryEffect.STICKY_GLOVES)) {
+            playerRef.sendMessage(DeliveryMessages.withPrefix(Message.raw(
+                "Sticky Gloves prevent throwing. Hand your parcel directly to its recipient.")));
+            return null;
+        }
         UUID token = session == null || pending.test(identity.ownerId()) ? null : session.drop(System.nanoTime());
         if (token != null) {
             DeliveryAssignment assignment = activeAssignments.get(identity.ownerId());
@@ -106,6 +127,117 @@ final class DeliveryParcels {
             }
         }
         return token == null ? null : new ThrownPresent(block, identity, token);
+    }
+
+    /** Shares the same projectile, tracking, and landing behavior for manual and automatic throws. */
+    boolean throwPresent(Ref<EntityStore> player, CommandBuffer<EntityStore> commandBuffer) {
+        if (player == null || !player.isValid()) {
+            return false;
+        }
+        CarriedBlock block = commandBuffer.getComponent(player, CarriedBlock.getComponentType());
+        DeliverySession session = session(identityOf(block));
+        if (session == null) {
+            return false;
+        }
+        String projectileId = DeliveryAssets.projectileId(block.getBlockTypeKey(),
+            session.option().effects().contains(DeliveryEffect.BOUNCY_PRESENT));
+        ProjectileConfig config = ProjectileConfig.getAssetMap().getAsset(projectileId);
+        if (config == null) {
+            return false;
+        }
+
+        Transform look = TargetUtil.getLook(player, commandBuffer);
+        ThrownPresent payload = beginThrow(player, commandBuffer);
+        if (payload == null) {
+            return false;
+        }
+        final Ref<EntityStore> projectile;
+        try {
+            projectile = ProjectileModule.get().spawnProjectile(player, commandBuffer, config,
+                new Vector3d(look.getPosition()), new Vector3d(look.getDirection()));
+        } catch (RuntimeException error) {
+            cancelThrow(payload);
+            throw error;
+        }
+
+        // Add the owner and delivery IDs once Hytale has created the thrown parcel.
+        commandBuffer.run(store -> {
+            if (!projectile.isValid()) {
+                cancelThrow(payload);
+                return;
+            }
+            store.addComponent(projectile, thrownPresentType, payload);
+            if (!track(projectile, payload)) {
+                store.removeEntity(projectile, RemoveReason.REMOVE);
+                return;
+            }
+            // Check again because the player may have stopped the delivery or picked up another block.
+            if (player.isValid() && payload.identity().equals(identityOf(
+                store.getComponent(player, CarriedBlock.getComponentType())))) {
+                store.removeComponentIfExists(player, CarriedBlock.getComponentType());
+            }
+            store.ensureComponent(projectile, EntityStore.REGISTRY.getNonSerializedComponentType());
+            store.ensureComponent(projectile, Interactable.getComponentType());
+            store.removeComponentIfExists(projectile, DespawnComponent.getComponentType());
+            StandardPhysicsProvider physics = store.getComponent(projectile, StandardPhysicsProvider.getComponentType());
+            if (physics != null) {
+                // Make the parcel land upright.
+                physics.setImpactConsumer((ref, position, blockPos, target, detail, impactBuffer) -> {
+                    if (target != null) {
+                        impactBuffer.run(impactStore -> deliverThrown.accept(ref, target));
+                    }
+                    if (!physics.isOnGround()) {
+                        return;
+                    }
+                    // Set the parcel upright after Hytale finishes moving it for this update.
+                    impactBuffer.run(landingStore -> {
+                        if (!ref.isValid()) {
+                            return;
+                        }
+                        TransformComponent transform = landingStore.getComponent(ref, TransformComponent.getComponentType());
+                        if (transform == null) {
+                            return;
+                        }
+                        Rotation3f upright = new Rotation3f(0, transform.getRotation().yaw(), 0);
+                        transform.setRotation(upright);
+                        HeadRotation head = landingStore.getComponent(ref, HeadRotation.getComponentType());
+                        if (head != null) {
+                            head.setRotation(upright);
+                        }
+                    });
+                });
+                physics.setBounceConsumer(null);
+            }
+        });
+        return true;
+    }
+
+    private void cancelThrow(ThrownPresent payload) {
+        DeliverySession session = session(payload.identity());
+        if (session != null) {
+            session.cancelDrop(payload.dropId());
+        }
+    }
+
+    void tickButterfingers(Ref<EntityStore> player, DeliveryAssignment assignment, long now,
+        CommandBuffer<EntityStore> commandBuffer) {
+        if (!assignment.session.option().effects().contains(DeliveryEffect.BUTTERFINGERS)) {
+            return;
+        }
+        if (pending.test(assignment.player.getUuid()) || !assignment.session.isCarried()
+            || commandBuffer.getComponent(player, DeathComponent.getComponentType()) != null
+            || !assignment.session.identity().equals(identityOf(commandBuffer.getComponent(player, CarriedBlock.getComponentType())))) {
+            assignment.nextButterfingersDrop = 0;
+            return;
+        }
+        if (assignment.nextButterfingersDrop == 0) {
+            assignment.nextButterfingersDrop = now + TimeUnit.SECONDS.toNanos(ThreadLocalRandom.current().nextLong(10, 16));
+        } else if (now - assignment.nextButterfingersDrop >= 0) {
+            assignment.nextButterfingersDrop = 0;
+            if (throwPresent(player, commandBuffer)) {
+                assignment.player.sendMessage(DeliveryMessages.withPrefix(Message.raw("Butterfingers! You dropped your parcel.")));
+            }
+        }
     }
 
     boolean track(Ref<EntityStore> entity, ThrownPresent parcel) {

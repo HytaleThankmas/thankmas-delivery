@@ -96,7 +96,7 @@ public class ThankmasDeliveryPlugin extends JavaPlugin {
         NPCPlugin.get().registerCoreComponentType("thankmasDeliveryNpcInteract", () -> new DeliveryNpcActionBuilder(deliveryService));
         NPCPlugin.get().registerCoreComponentType("thankmasDeliveryCanInteract", () -> new DeliveryRecipientSensorBuilder(deliveryService));
         getCodecRegistry(Interaction.CODEC).register("thankmasDeliveryThrow", ThrowPresentInteraction.class,
-            ThrowPresentInteraction.codec(deliveryService, thrownPresentType));
+            ThrowPresentInteraction.codec(deliveryService));
         getCodecRegistry(Interaction.CODEC).register("thankmasDeliveryPickup", PickupPresentInteraction.class,
             PickupPresentInteraction.codec(deliveryService));
         getCodecRegistry(Interaction.CODEC).register("thankmasDeliveryInspect",

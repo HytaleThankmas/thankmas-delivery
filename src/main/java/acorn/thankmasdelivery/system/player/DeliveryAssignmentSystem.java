@@ -61,6 +61,7 @@ public final class DeliveryAssignmentSystem extends EntityTickingSystem<EntitySt
             deliveryService.removeStalePlayerState(ref, assignmentState, commandBuffer);
         } else if (commandBuffer.getComponent(ref, DeathComponent.getComponentType()) == null) {
             DeliveryEffectLifecycleSystem.ensureEffects(ref, assignmentState, commandBuffer);
+            deliveryService.tickButterfingers(ref, player, commandBuffer);
         }
     }
 }

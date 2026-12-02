@@ -59,6 +59,10 @@ public final class DeliveryAssignmentState implements Component<EntityStore> {
         (state, applied) -> state.formSizeApplied = applied, state -> state.formSizeApplied).add()
         .append(new KeyedCodec<>("FormBaseScale", Codec.FLOAT),
         (state, scale) -> state.formBaseScale = scale, state -> state.formBaseScale).add()
+        .append(new KeyedCodec<>("PreviousBaseSpeed", Codec.FLOAT),
+        (state, speed) -> state.previousBaseSpeed = speed, state -> state.previousBaseSpeed).add()
+        .append(new KeyedCodec<>("OwnedBaseSpeed", Codec.FLOAT),
+        (state, speed) -> state.ownedBaseSpeed = speed, state -> state.ownedBaseSpeed).add()
         .build();
 
     private UUID ownerId;
@@ -79,6 +83,8 @@ public final class DeliveryAssignmentState implements Component<EntityStore> {
     public Float ownedTransformationScale;
     public boolean formSizeApplied;
     public float formBaseScale = 1f;
+    public Float previousBaseSpeed;
+    public Float ownedBaseSpeed;
 
     /** Lets Hytale create an empty component before loading its saved values. */
     public DeliveryAssignmentState() {
@@ -135,6 +141,11 @@ public final class DeliveryAssignmentState implements Component<EntityStore> {
 
     /** Carries over the original player settings when an updated assignment keeps the same effects. */
     public void inheritRestoration(DeliveryAssignmentState previous) {
+        if ((has(DeliveryEffect.MOMENTUM) && previous.has(DeliveryEffect.MOMENTUM))
+            || (has(DeliveryEffect.UNSTABLE_KNEECAPS) && previous.has(DeliveryEffect.UNSTABLE_KNEECAPS))) {
+            previousBaseSpeed = previous.previousBaseSpeed;
+            ownedBaseSpeed = previous.ownedBaseSpeed;
+        }
         if ((has(DeliveryEffect.GOBLIN) || has(DeliveryEffect.KWEEBEC))
             && (previous.has(DeliveryEffect.GOBLIN) || previous.has(DeliveryEffect.KWEEBEC))) {
             previousModel = previous.previousModel;
@@ -174,6 +185,8 @@ public final class DeliveryAssignmentState implements Component<EntityStore> {
         copy.ownedTransformationScale = ownedTransformationScale;
         copy.formSizeApplied = formSizeApplied;
         copy.formBaseScale = formBaseScale;
+        copy.previousBaseSpeed = previousBaseSpeed;
+        copy.ownedBaseSpeed = ownedBaseSpeed;
         return copy;
     }
 }

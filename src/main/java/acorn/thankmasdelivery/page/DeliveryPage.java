@@ -1,5 +1,6 @@
 package acorn.thankmasdelivery.page;
 
+import acorn.thankmasdelivery.asset.DeliveryAssets;
 import acorn.thankmasdelivery.model.DeliveryOfferSummary;
 import acorn.thankmasdelivery.service.DeliveryService;
 
@@ -57,9 +58,9 @@ public class DeliveryPage extends InteractiveCustomUIPage<DeliveryPage.DeliveryP
                 commandBuilder.append(slotPath, UI_SLOT_PATH);
 
                 String parcelTitle = switch (i) {
-                    case 0 -> "Parcel One";
-                    case 1 -> "Parcel Two";
-                    case 2 -> "Parcel Three";
+                    case 0 -> "Easy";
+                    case 1 -> "Medium";
+                    case 2 -> "Hard";
                     default -> "Parcel " + (i + 1);
                 };
 
@@ -73,7 +74,7 @@ public class DeliveryPage extends InteractiveCustomUIPage<DeliveryPage.DeliveryP
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Text", "");
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Visible", false);
                 }
-                commandBuilder.set(slotPath + " #ParcelImage.ItemId", DeliveryService.PRESENT_BLOCK_ID);
+                commandBuilder.set(slotPath + " #ParcelImage.ItemId", DeliveryAssets.parcelItemId(i + 1));
                 if(summary.positive() == 0 )
                 {
                     commandBuilder.set(slotPath + " #PositiveText.Visible",false);

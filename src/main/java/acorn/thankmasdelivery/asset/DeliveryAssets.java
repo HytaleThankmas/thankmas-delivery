@@ -14,10 +14,22 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class DeliveryAssets {
+    public static final List<String> PARCEL_ITEM_IDS = List.of("Parcel", "Parcel_Yellow", "Parcel_Red");
     private static final long CACHE_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(2);
     private record Check(long time, List<String> missing) { }
     private static volatile Check lastCheck;
     private DeliveryAssets() { }
+
+    public static String parcelItemId(int difficulty) {
+        return PARCEL_ITEM_IDS.get(difficulty - 1);
+    }
+
+    public static String projectileId(String itemId, boolean bouncy) {
+        if (itemId == null || !PARCEL_ITEM_IDS.contains(itemId)) {
+            throw new IllegalArgumentException("Unknown parcel: " + itemId);
+        }
+        return "Parcel_Projectile" + itemId.substring("Parcel".length()) + (bouncy ? "_Bouncy" : "");
+    }
 
     public static List<String> missing() {
         long now = System.nanoTime();
@@ -39,11 +51,20 @@ public final class DeliveryAssets {
 
     private static List<String> findMissing() {
         List<String> missing = new ArrayList<String>();
-        if (BlockType.getAssetMap().getAsset("Parcel") == null) {
-            missing.add("block Parcel");
-        }
-        if (ProjectileConfig.getAssetMap().getAsset("Parcel_Projectile") == null) {
-            missing.add("projectile Parcel_Projectile");
+        for (String itemId : PARCEL_ITEM_IDS) {
+            if (BlockType.getAssetMap().getAsset(itemId) == null) {
+                missing.add("block " + itemId);
+            }
+            String model = projectileId(itemId, false);
+            if (ModelAsset.getAssetMap().getAsset(model) == null) {
+                missing.add("model " + model);
+            }
+            for (boolean bouncy : new boolean[] {false, true}) {
+                String projectile = projectileId(itemId, bouncy);
+                if (ProjectileConfig.getAssetMap().getAsset(projectile) == null) {
+                    missing.add("projectile " + projectile);
+                }
+            }
         }
         if (Weather.getAssetMap().getAsset("Parcel_Blindness") == null) {
             missing.add("weather Parcel_Blindness");
@@ -66,9 +87,6 @@ public final class DeliveryAssets {
             if (com.hypixel.hytale.server.core.modules.interaction.interaction.config.RootInteraction.getAssetMap().getAsset(root) == null) {
                 missing.add("root interaction " + root);
             }
-        }
-        if (ModelAsset.getAssetMap().getAsset("Parcel_Projectile") == null) {
-            missing.add("model Parcel_Projectile");
         }
         for (String role : List.of("Parcel_Dispatcher", "Parcel_Recipient")) {
             if (NPCPlugin.get().getIndex(role) < 0) {
