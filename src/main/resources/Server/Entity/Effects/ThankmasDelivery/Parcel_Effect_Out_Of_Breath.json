@@ -1,0 +1,11 @@
+{
+  "Infinite": true,
+  "RemovalBehavior": "Infinite",
+  "StatModifiers": {
+    "Stamina": -100
+  },
+  "ValueType": "Percent",
+  "DamageCalculatorCooldown": 0.01,
+  "OverlapBehavior": "Ignore",
+  "Debuff": true
+}

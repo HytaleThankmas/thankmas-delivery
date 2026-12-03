@@ -1,84 +1,68 @@
-$C = "../Common.ui";
-
-$C.@DecoratedContainer {
+Group {
   Anchor: (Full: 0);
-  LayoutMode: Full;
-  Background: #16212f;
 
-  Group #TopBar {
-    LayoutMode: Middle;
+  Group #ParcelImageGroup {
+    Anchor: (Top: 22, Left: 65, Width: 170, Height: 170);
+    Background: PatchStyle(TexturePath: "../ThankmasKit/slot_selected.png", Border: 30);
 
-    Label #ParcelTitle {
-      Text: "Parcel 1";
-      Anchor: (Width: 240, Height: 28, Top: 8);
-      FlexWeight: 1;
-      Style: (FontSize: 20, TextColor: $C.@ColorDefault, RenderBold: true, HorizontalAlignment: Center, VerticalAlignment: Center);
-      MaskTexturePath: $C.@TextHighlightGradientMask;
+    ItemSlot #ParcelImage {
+      Anchor: (Top: 15, Left: 15, Width: 140, Height: 140);
+      ShowQualityBackground: false;
     }
   }
 
-  Group #Main {
-    LayoutMode: Top;
-    Anchor: (Top: 42);
+  Label #PointsKey {
+    Anchor: (Top: 210, Left: 0, Width: 300, Height: 24);
+    Style: (FontSize: 15, TextColor: #F5C04A, RenderBold: true, LetterSpacing: 3, HorizontalAlignment: Center, VerticalAlignment: Center);
+    Text: "POINTS";
+  }
 
-    Group #Group2 {
-      LayoutMode: MiddleCenter;
+  Label #PointsTitle {
+    Anchor: (Top: 234, Left: 0, Width: 300, Height: 40);
+    Style: (FontSize: 28, TextColor: #FFE08A, RenderBold: true, HorizontalAlignment: Center, VerticalAlignment: Center);
+    Text: "";
+  }
 
-      Group #PointsGroup {
-        Anchor: (Width: 260, Height: 28, Bottom: 6);
-        LayoutMode: Center;
+  Label #BonusPointsTitle {
+    Anchor: (Top: 234, Left: 172, Width: 90, Height: 40);
+    Style: (FontSize: 20, TextColor: #7FD08F, RenderBold: true, HorizontalAlignment: Start, VerticalAlignment: Center);
+    Text: "";
+    Visible: false;
+  }
 
-        Group #PointsInnerGroup {
-          LayoutMode: Left;
-          Anchor: (Height: 28);
+  Label #PositiveName {
+    Anchor: (Top: 292, Left: 30, Width: 240, Height: 26);
+    Style: (FontSize: 18, TextColor: #7FD08F, HorizontalAlignment: Start, VerticalAlignment: Center);
+    Text: "Positive";
+  }
 
-          Label #PointsTitle {
-            Text: "Points: 0";
-            Anchor: (Height: 28);
-            Style: (FontSize: 18, TextColor: $C.@ColorGoldHighlight, RenderBold: true, VerticalAlignment: Center);
-          }
+  Label #PositiveText {
+    Anchor: (Top: 318, Left: 30, Width: 240, Height: 52);
+    Style: (FontSize: 19, TextColor: #FFFFFF, RenderBold: true, Wrap: true, HorizontalAlignment: Start, VerticalAlignment: Start);
+    Text: "";
+  }
 
-          Label #BonusPointsTitle {
-            Text: "";
-            Anchor: (Height: 28);
-            Style: (FontSize: 18, TextColor: #83E79E, RenderBold: true, VerticalAlignment: Center);
-            Visible: false;
-          }
-        }
-      }
+  Label #NeutralName {
+    Anchor: (Top: 376, Left: 30, Width: 240, Height: 26);
+    Style: (FontSize: 18, TextColor: #E9EEF5, HorizontalAlignment: Start, VerticalAlignment: Center);
+    Text: "Neutral";
+  }
 
-      Group #ParcelImageGroup {
-        Anchor: (Width: 128, Height: 128, Bottom: 10);
-        LayoutMode: MiddleCenter;
+  Label #NeutralText {
+    Anchor: (Top: 402, Left: 30, Width: 240, Height: 52);
+    Style: (FontSize: 19, TextColor: #FFFFFF, RenderBold: true, Wrap: true, HorizontalAlignment: Start, VerticalAlignment: Start);
+    Text: "";
+  }
 
-        ItemSlot #ParcelImage {
-          Anchor: (Width: 128, Height: 128);
-          ShowQualityBackground: false;
-        }
-      }
+  Label #NegativeName {
+    Anchor: (Top: 460, Left: 30, Width: 240, Height: 26);
+    Style: (FontSize: 18, TextColor: #FF7B72, HorizontalAlignment: Start, VerticalAlignment: Center);
+    Text: "Negative";
+  }
 
-      $C.@SimpleContainer #EffectsContainer {
-        LayoutMode: Top;
-        Anchor: (Width: 280, Left:10, Right:10);
-
-        Label #PositiveText {
-          Text: "Positive: ";
-          Anchor: (Width: 280, Top: 8, Bottom: 8, Left:10, Right:10);
-          Style: (FontSize: 18, TextColor: #83E79E, Wrap: true, HorizontalAlignment: Start, VerticalAlignment: Center);
-        }
-
-        Label #NeutralText {
-          Text: "Neutral: ";
-          Anchor: (Width: 280, Top: 8, Bottom: 8, Left:10, Right:10);
-          Style: (FontSize: 18, TextColor: #FFD469, Wrap: true, HorizontalAlignment: Start, VerticalAlignment: Center);
-        }
-
-        Label #NegativeText {
-          Text: "Negative: ";
-          Anchor: (Width: 280, Top: 8, Bottom: 8, Left:10, Right:10);
-          Style: (FontSize: 18, TextColor: #FF9D93, Wrap: true, HorizontalAlignment: Start, VerticalAlignment: Center);
-        }
-      }
-    }
+  Label #NegativeText {
+    Anchor: (Top: 486, Left: 30, Width: 240, Height: 52);
+    Style: (FontSize: 19, TextColor: #FFFFFF, RenderBold: true, Wrap: true, HorizontalAlignment: Start, VerticalAlignment: Start);
+    Text: "";
   }
 }

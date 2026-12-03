@@ -26,6 +26,16 @@ public final class DeliveryEffectRules {
         registerIncompatiblePair(DeliveryEffect.CONSTANT_BOUNCE, DeliveryEffect.HEAVY);
         registerIncompatiblePair(DeliveryEffect.BIG, DeliveryEffect.SMALL);
         registerIncompatiblePair(DeliveryEffect.GOBLIN, DeliveryEffect.KWEEBEC);
+        registerIncompatiblePair(DeliveryEffect.OUT_OF_BREATH, DeliveryEffect.SECOND_WIND);
+        registerIncompatiblePair(DeliveryEffect.MOMENTUM, DeliveryEffect.UNSTABLE_KNEECAPS);
+        for (DeliveryEffect changingSpeed : new DeliveryEffect[] {DeliveryEffect.MOMENTUM, DeliveryEffect.UNSTABLE_KNEECAPS}) {
+            registerIncompatiblePair(changingSpeed, DeliveryEffect.SPEED_INCREASE);
+            registerIncompatiblePair(changingSpeed, DeliveryEffect.HEAVY);
+            registerIncompatiblePair(changingSpeed, DeliveryEffect.DASH_ONLY);
+        }
+        registerIncompatiblePair(DeliveryEffect.SLIPPERY, DeliveryEffect.DASH_ONLY);
+        registerIncompatiblePair(DeliveryEffect.BUTTERFINGERS, DeliveryEffect.STICKY_GLOVES);
+        registerIncompatiblePair(DeliveryEffect.BOUNCY_PRESENT, DeliveryEffect.STICKY_GLOVES);
     }
 
     private DeliveryEffectRules() {
@@ -40,13 +50,13 @@ public final class DeliveryEffectRules {
         return true;
     }
 
-    /** Big or Small must be paired with Goblin or Kweebec, with no other effects. */
+    /** Big or Small requires a Goblin or Kweebec transformation. */
     public static boolean canOffer(@Nonnull Set<DeliveryEffect> effects) {
         if (!areAllCompatible(effects)) {
             return false;
         }
         if (effects.contains(DeliveryEffect.BIG) || effects.contains(DeliveryEffect.SMALL)) {
-            return effects.size() == 2 && (effects.contains(DeliveryEffect.GOBLIN) || effects.contains(DeliveryEffect.KWEEBEC));
+            return effects.contains(DeliveryEffect.GOBLIN) || effects.contains(DeliveryEffect.KWEEBEC);
         }
         return true;
     }
@@ -92,7 +102,7 @@ public final class DeliveryEffectRules {
             }
         }
         if (!canOffer(effects)) {
-            throw new IllegalArgumentException("Big or Small requires Goblin or Kweebec, with no extra effects.");
+            throw new IllegalArgumentException("Big or Small requires Goblin or Kweebec.");
         }
         return new DeliveryOption(effects);
     }

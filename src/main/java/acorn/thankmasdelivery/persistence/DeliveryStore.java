@@ -1,6 +1,7 @@
 package acorn.thankmasdelivery.persistence;
 
 import acorn.thankmasdelivery.effect.DeliveryEffectRules;
+import acorn.thankmasdelivery.effect.DeliveryEffect;
 import acorn.thankmasdelivery.model.DeliveryIdentity;
 import acorn.thankmasdelivery.model.DeliveryOfferSummary;
 import acorn.thankmasdelivery.model.DeliveryOption;
@@ -100,7 +101,10 @@ public final class DeliveryStore {
             this(id, name, world, x, y, z, hint, entityId, worldId, disabled, "", 0);
         }
     }
-    public record Run(DeliveryIdentity identity, DeliveryOption option, Destination recipient, boolean testMode, int bonusPoints) {
+    public record Run(DeliveryIdentity identity, DeliveryOption option, Destination recipient, boolean testMode, int bonusPoints, int difficulty) {
+        public Run(DeliveryIdentity identity, DeliveryOption option, Destination recipient, boolean testMode, int bonusPoints) {
+            this(identity, option, recipient, testMode, bonusPoints, 0);
+        }
         public Run(DeliveryIdentity identity, DeliveryOption option, Destination recipient) {
             this(identity, option, recipient, false, 0);
         }
@@ -111,6 +115,14 @@ public final class DeliveryStore {
             Objects.requireNonNull(identity);
             Objects.requireNonNull(option);
             Objects.requireNonNull(recipient);
+            // Tests and old saved runs have no selected offer slot; use their base effect points.
+            if (difficulty == 0) {
+                difficulty = option.effects().contains(DeliveryEffect.BLINDNESS) ? 3
+                    : option.points() <= 4 ? 1 : option.points() <= 9 ? 2 : 3;
+            }
+            if (difficulty < 1 || difficulty > DeliveryOption.CHOICE_COUNT) {
+                throw new IllegalArgumentException("Invalid delivery difficulty");
+            }
         }
     }
     public record Profile(UUID owner, String name, boolean talked, Outcome outcome, long score,
@@ -366,7 +378,7 @@ public final class DeliveryStore {
             recipient = randomRecipient(eligible);
         }
         int totalBonus = offers.bonusPoints(optionIndex);
-        Run run = new Run(new DeliveryIdentity(owner, UUID.randomUUID()), offers.options.get(optionIndex), recipient, false, totalBonus);
+        Run run = new Run(new DeliveryIdentity(owner, UUID.randomUUID()), offers.options.get(optionIndex), recipient, false, totalBonus, index);
         remember(owner, p.withRun(run));
         sessionOffers.remove(owner);
         return run;

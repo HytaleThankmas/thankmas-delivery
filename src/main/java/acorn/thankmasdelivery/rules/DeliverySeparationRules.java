@@ -3,7 +3,7 @@ package acorn.thankmasdelivery.rules;
 import org.joml.Vector3dc;
 
 public final class DeliverySeparationRules {
-    public static final double MAX_DISTANCE = 64;
+    public static final double MAX_DISTANCE = 32;
     private DeliverySeparationRules() { }
     public static boolean tooFar(Vector3dc player, Vector3dc parcel) {
         return !Double.isFinite(player.x()) || !Double.isFinite(player.y()) || !Double.isFinite(player.z())

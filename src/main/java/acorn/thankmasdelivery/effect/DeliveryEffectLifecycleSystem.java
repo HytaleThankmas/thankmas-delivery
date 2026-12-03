@@ -185,6 +185,10 @@ public final class DeliveryEffectLifecycleSystem extends RefChangeSystem<EntityS
             return;
         }
 
+        if (effect == DeliveryEffect.MOMENTUM || effect == DeliveryEffect.UNSTABLE_KNEECAPS) {
+            DeliveryCarrierEffects.restoreSpeed(ref, state, accessor);
+            return;
+        }
         if (effect == DeliveryEffect.DASH_ONLY) {
             unbindDash(ref, state, accessor);
         }

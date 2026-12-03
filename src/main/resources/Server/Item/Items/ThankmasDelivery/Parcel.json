@@ -36,10 +36,10 @@
     "TextureComputedColor": "#537721"
   },
   "CarryInteractions": {
-    "Primary": "Parcel_Inspect",
+    "Primary": "Parcel_Throw",
     "Use": "Parcel_Delivery_NPC",
     "Secondary": "Parcel_Dash",
-    "Ability2": "Parcel_Throw"
+    "Ability3": "Parcel_Inspect"
   },
   "Tags": {
     "Type": ["Parcel"]

@@ -1,5 +1,6 @@
 package acorn.thankmasdelivery.page;
 
+import acorn.thankmasdelivery.asset.DeliveryAssets;
 import acorn.thankmasdelivery.model.DeliveryOfferSummary;
 import acorn.thankmasdelivery.service.DeliveryService;
 
@@ -57,15 +58,15 @@ public class DeliveryPage extends InteractiveCustomUIPage<DeliveryPage.DeliveryP
                 commandBuilder.append(slotPath, UI_SLOT_PATH);
 
                 String parcelTitle = switch (i) {
-                    case 0 -> "Parcel One";
-                    case 1 -> "Parcel Two";
-                    case 2 -> "Parcel Three";
+                    case 0 -> "Easy";
+                    case 1 -> "Medium";
+                    case 2 -> "Hard";
                     default -> "Parcel " + (i + 1);
                 };
 
                 commandBuilder.set(slotPath + " #ParcelTitle.Text", parcelTitle);
 
-                commandBuilder.set(slotPath + " #PointsTitle.Text", "Points: " + summary.points());
+                commandBuilder.set(slotPath + " #PointsTitle.Text", String.valueOf(summary.points()));
                 if (summary.bonusPoints() > 0) {
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Text", " +" + summary.bonusPoints());
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Visible", true);
@@ -73,22 +74,13 @@ public class DeliveryPage extends InteractiveCustomUIPage<DeliveryPage.DeliveryP
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Text", "");
                     commandBuilder.set(slotPath + " #BonusPointsTitle.Visible", false);
                 }
-                commandBuilder.set(slotPath + " #ParcelImage.ItemId", DeliveryService.PRESENT_BLOCK_ID);
-                if(summary.positive() == 0 )
-                {
-                    commandBuilder.set(slotPath + " #PositiveText.Visible",false);
-                }
-                if(summary.neutral() == 0 )
-                {
-                    commandBuilder.set(slotPath + " #NeutralText.Visible",false);
-                }
-                if(summary.negative() == 0 )
-                {
-                    commandBuilder.set(slotPath + " #PositiveText2.Visible",false);
-                }
-                commandBuilder.set(slotPath + " #PositiveText.Text", "Positive: " + summary.positive());
-                commandBuilder.set(slotPath + " #NeutralText.Text", "Neutral: " + summary.neutral());
-                commandBuilder.set(slotPath + " #PositiveText2.Text", "Negative: " + summary.negative());
+                commandBuilder.set(slotPath + " #ParcelImage.ItemId", DeliveryAssets.parcelItemId(i + 1));
+                commandBuilder.set(slotPath + " #PositiveRow.Visible", summary.positive() > 0);
+                commandBuilder.set(slotPath + " #NeutralRow.Visible", summary.neutral() > 0);
+                commandBuilder.set(slotPath + " #NegativeRow.Visible", summary.negative() > 0);
+                commandBuilder.set(slotPath + " #PositiveText.Text", String.valueOf(summary.positive()));
+                commandBuilder.set(slotPath + " #NeutralText.Text", String.valueOf(summary.neutral()));
+                commandBuilder.set(slotPath + " #NegativeText.Text", String.valueOf(summary.negative()));
 
                 EventData clickData = EventData.of(DeliveryPageData.KEY_OPTION, String.valueOf(i + 1));
                 eventBuilder.addEventBinding(CustomUIEventBindingType.Activating, slotPath + " #ChooseButton", clickData, false);

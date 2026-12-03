@@ -1,88 +1,112 @@
 $C = "../Common.ui";
 
-$C.@DecoratedContainer {
-  Anchor: (Full: 0);
-  LayoutMode: Full;
-  Background: #16212f;
+@GoldLabel = LabelStyle(FontSize: 20, TextColor: #2A1A0A, RenderBold: true, LetterSpacing: 2, HorizontalAlignment: Center, VerticalAlignment: Center);
 
-  Group #TopBar {
+Group {
+  Anchor: (Full: 0);
+
+  Label #ParcelTitle {
+    Anchor: (Top: 34, Left: 0, Width: 300, Height: 40);
+    Style: (FontSize: 26, TextColor: #F0A93A, RenderBold: true, HorizontalAlignment: Center, VerticalAlignment: Center);
+    Text: "";
+  }
+
+  Group #ParcelImageGroup {
+    Anchor: (Top: 84, Left: 75, Width: 150, Height: 150);
+    Background: PatchStyle(TexturePath: "../ThankmasKit/slot.png", Border: 30);
+
+    ItemSlot #ParcelImage {
+      Anchor: (Top: 15, Left: 15, Width: 120, Height: 120);
+      ShowQualityBackground: false;
+    }
+  }
+
+  Label #PointsKey {
+    Anchor: (Top: 246, Left: 0, Width: 300, Height: 24);
+    Style: (FontSize: 15, TextColor: #F5C04A, RenderBold: true, LetterSpacing: 3, HorizontalAlignment: Center, VerticalAlignment: Center);
+    Text: "POINTS";
+  }
+
+  Label #PointsTitle {
+    Anchor: (Top: 270, Left: 0, Width: 300, Height: 40);
+    Style: (FontSize: 28, TextColor: #FFE08A, RenderBold: true, HorizontalAlignment: Center, VerticalAlignment: Center);
+    Text: "";
+  }
+
+  Label #BonusPointsTitle {
+    Anchor: (Top: 270, Left: 172, Width: 90, Height: 40);
+    Style: (FontSize: 20, TextColor: #7FD08F, RenderBold: true, HorizontalAlignment: Start, VerticalAlignment: Center);
+    Text: "";
+    Visible: false;
+  }
+
+  Label #ModifiersKey {
+    Anchor: (Top: 326, Left: 40, Width: 200, Height: 24);
+    Style: (FontSize: 15, TextColor: #F5C04A, RenderBold: true, LetterSpacing: 3, HorizontalAlignment: Start, VerticalAlignment: Center);
+    Text: "MODIFIERS";
+  }
+
+  Group #Modifiers {
+    Anchor: (Top: 358, Left: 40, Width: 220, Height: 114);
     LayoutMode: Top;
 
-    Label #ParcelTitle {
-      Text: "Parcel 1";
-      Anchor: (Width: 260, Height: 24, Top: 8);
-      Style: (FontSize: 18, TextColor: $C.@ColorDefault, RenderBold: true, HorizontalAlignment: Center, VerticalAlignment: Center);
-      MaskTexturePath: $C.@TextHighlightGradientMask;
+    Group #PositiveRow {
+      Anchor: (Height: 38);
+
+      Label #PositiveName {
+        Anchor: (Top: 0, Left: 0, Width: 150, Height: 34);
+        Style: (FontSize: 20, TextColor: #7FD08F, HorizontalAlignment: Start, VerticalAlignment: Center);
+        Text: "Positive";
+      }
+
+      Label #PositiveText {
+        Anchor: (Top: 0, Left: 148, Width: 72, Height: 34);
+        Style: (FontSize: 21, TextColor: #7FD08F, RenderBold: true, HorizontalAlignment: End, VerticalAlignment: Center);
+        Text: "";
+      }
     }
 
-  }
-  Group #Main {
-    LayoutMode: Top;
-    Anchor: (Top: 54);
-    Group #Group2 {
-      Anchor:(Top:-10);
-      LayoutMode: MiddleCenter;
+    Group #NeutralRow {
+      Anchor: (Height: 38);
 
-      Group #PointsGroup {
-        Anchor: (Width: 260, Height: 28);
-        LayoutMode: Center;
-
-        Group #PointsInnerGroup {
-          LayoutMode: Left;
-          Anchor: (Height: 28);
-
-          Label #PointsTitle {
-            Text: "Points: 0";
-            Anchor: (Height: 28);
-            Style: (FontSize: 18, TextColor: $C.@ColorGoldHighlight, RenderBold: true, VerticalAlignment: Center);
-          }
-
-          Label #BonusPointsTitle {
-            Text: "";
-            Anchor: (Height: 28);
-            Style: (FontSize: 18, TextColor: #83E79E, RenderBold: true, VerticalAlignment: Center);
-            Visible: false;
-          }
-        }
-      }
-
-      Group #ParcelImageGroup {
-        Anchor: (Width: 128, Height: 128);
-
-        ItemSlot #ParcelImage {
-          Anchor: (Width: 128, Height: 128);
-          ShowQualityBackground: false;
-        }
-      }
-$C.@SimpleContainer {
-      Anchor: (Width: 280, Top: 18, Bottom: 18);
-      LayoutMode: Top;
-      Label #PositiveText {
-        Text: "Positive: 1";
-        Anchor: (Width: 260, Top: 6, Bottom: 6);
-        Style: (FontSize: 20, TextColor: #83E79E, HorizontalAlignment: Center, VerticalAlignment: Center);
+      Label #NeutralName {
+        Anchor: (Top: 0, Left: 0, Width: 150, Height: 34);
+        Style: (FontSize: 20, TextColor: #E9EEF5, HorizontalAlignment: Start, VerticalAlignment: Center);
+        Text: "Neutral";
       }
 
       Label #NeutralText {
-        Text: "Neutral: 1";
-        Anchor: (Width: 260, Top: 6, Bottom: 6);
-        Style: (FontSize: 20, TextColor: #FFD469, HorizontalAlignment: Center, VerticalAlignment: Center);
+        Anchor: (Top: 0, Left: 148, Width: 72, Height: 34);
+        Style: (FontSize: 21, TextColor: #E9EEF5, RenderBold: true, HorizontalAlignment: End, VerticalAlignment: Center);
+        Text: "";
       }
-
-      Label #PositiveText2 {
-        Text: "Negative: 1";
-        Anchor: (Width: 260, Top: 6, Bottom: 6);
-        Style: (FontSize: 20, TextColor: #FF9D93, HorizontalAlignment: Center, VerticalAlignment: Center);
-      }
-}
-
     }
 
-    $C.@TextButton #ChooseButton {
-      Anchor: (Width: 220, Height: 36, Bottom: 4);
-      Text: "Choose";
-      Visible: true;
-    }
+    Group #NegativeRow {
+      Anchor: (Height: 38);
 
+      Label #NegativeName {
+        Anchor: (Top: 0, Left: 0, Width: 150, Height: 34);
+        Style: (FontSize: 20, TextColor: #FF7B72, HorizontalAlignment: Start, VerticalAlignment: Center);
+        Text: "Negative";
+      }
+
+      Label #NegativeText {
+        Anchor: (Top: 0, Left: 148, Width: 72, Height: 34);
+        Style: (FontSize: 21, TextColor: #FF7B72, RenderBold: true, HorizontalAlignment: End, VerticalAlignment: Center);
+        Text: "";
+      }
+    }
+  }
+
+  TextButton #ChooseButton {
+    Anchor: (Top: 492, Left: 50, Width: 200, Height: 66);
+    Style: TextButtonStyle(
+      Default: (Background: PatchStyle(TexturePath: "../ThankmasKit/button_gold_default.png", Border: 30), LabelStyle: @GoldLabel),
+      Hovered: (Background: PatchStyle(TexturePath: "../ThankmasKit/button_gold_hover.png", Border: 30), LabelStyle: @GoldLabel),
+      Pressed: (Background: PatchStyle(TexturePath: "../ThankmasKit/button_gold_pressed.png", Border: 30), LabelStyle: @GoldLabel),
+      Sounds: $C.@ButtonSounds,
+    );
+    Text: "CHOOSE";
   }
 }
