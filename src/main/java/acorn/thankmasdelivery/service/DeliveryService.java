@@ -737,11 +737,11 @@ public final class DeliveryService {
                 Store<EntityStore> store = playerRef.getStore();
                 DeliveryPointsComponent pointsComp = pointsType != null ? store.getComponent(playerRef, pointsType) : null;
                 if (pointsComp == null && pointsType != null) {
-                    pointsComp = new DeliveryPointsComponent();
+                    pointsComp = new DeliveryPointsComponent(deliveries, player.getUuid());
                     store.putComponent(playerRef, pointsType, pointsComp);
                 }
                 if (pointsComp != null) {
-                    pointsComp.addPoints(earnedPoints);
+                    // Points are awarded by finishAtRecipient.
                     totalPoints = pointsComp.getPoints();
                 } else {
                     totalPoints = (int) deliveries.profile(player.getUuid(), player.getUsername()).score();
@@ -1017,6 +1017,10 @@ public final class DeliveryService {
         return pointsType;
     }
 
+    public DeliveryPointsComponent createPointsComponent(UUID owner) {
+        return new DeliveryPointsComponent(deliveries, owner);
+    }
+
     public int getPlayerPoints(PlayerRef player) {
         if (player != null && player.getReference() != null && player.getReference().isValid()) {
             Ref<EntityStore> ref = player.getReference();
@@ -1035,7 +1039,7 @@ public final class DeliveryService {
             Ref<EntityStore> ref = player.getReference();
             DeliveryPointsComponent comp = ref.getStore().getComponent(ref, pointsType);
             if (comp == null) {
-                comp = new DeliveryPointsComponent();
+                comp = new DeliveryPointsComponent(deliveries, player.getUuid());
                 ref.getStore().putComponent(ref, pointsType, comp);
             }
             return comp.addPoints(amount);
@@ -1059,7 +1063,7 @@ public final class DeliveryService {
             Ref<EntityStore> ref = player.getReference();
             DeliveryPointsComponent comp = ref.getStore().getComponent(ref, pointsType);
             if (comp == null) {
-                comp = new DeliveryPointsComponent();
+                comp = new DeliveryPointsComponent(deliveries, player.getUuid());
                 ref.getStore().putComponent(ref, pointsType, comp);
             }
             comp.setPoints(amount);
