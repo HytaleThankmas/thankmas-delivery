@@ -7,6 +7,10 @@ import acorn.thankmasdelivery.component.DeliveryMovementState;
 import acorn.thankmasdelivery.component.DeliveryNpc;
 import acorn.thankmasdelivery.component.DeliveryOwnership;
 import acorn.thankmasdelivery.component.DeliveryPointsComponent;
+import acorn.thankmasdelivery.persistence.DeliveryDatabase;
+import com.melodic.thankmasnet.ThankmasNet;
+import com.melodic.thankmasnet.PlayerDataHandler;
+import java.util.concurrent.CompletableFuture;
 import acorn.thankmasdelivery.component.ThrownPresent;
 import acorn.thankmasdelivery.effect.DeliveryEffectLifecycleSystem;
 import acorn.thankmasdelivery.interaction.PickupPresentInteraction;
@@ -71,8 +75,7 @@ public class ThankmasDeliveryPlugin extends JavaPlugin {
     protected void setup() {
         LOGGER.at(Level.INFO).log("[Thankmas Delivery] Setting up...");
 
-        // Save NPC configuration and enough effect data to clean up after a crash.
-        // Live deliveries themselves belong only to DeliveryService and DeliveryStore's session maps.
+        // Persist NPC configuration and crash-recovery effect state.
         ComponentType<EntityStore, DeliveryAssignmentState> assignmentType = getEntityStoreRegistry()
             .registerComponent(DeliveryAssignmentState.class, DeliveryPersistenceIds.ASSIGNMENT_COMPONENT, DeliveryAssignmentState.CODEC);
         ComponentType<EntityStore, DeliveryMovementState> movementStateType = getEntityStoreRegistry()
@@ -85,9 +88,23 @@ public class ThankmasDeliveryPlugin extends JavaPlugin {
             .registerComponent(DeliveryNpc.class, DeliveryPersistenceIds.NPC_COMPONENT, DeliveryNpc.CODEC);
         DeliveryNpc.setComponentType(npcType);
         ComponentType<EntityStore, DeliveryPointsComponent> pointsType = getEntityStoreRegistry()
-            .registerComponent(DeliveryPointsComponent.class, DeliveryPersistenceIds.POINTS_COMPONENT, DeliveryPointsComponent.CODEC);
+            .registerComponent(DeliveryPointsComponent.class, DeliveryPointsComponent::new);
         DeliveryPointsComponent.setComponentType(pointsType);
-        DeliveryStore deliveries = new DeliveryStore(getDataDirectory().resolveSibling(DeliveryPersistenceIds.DATA_DIRECTORY).resolve("deliveries.json"));
+        DeliveryStore deliveries = new DeliveryStore(getDataDirectory().resolveSibling(DeliveryPersistenceIds.DATA_DIRECTORY).resolve("deliveries.json"),
+            new DeliveryDatabase(ThankmasNet.get().core().db()));
+        ThankmasNet.get().registerPlayerData(new PlayerDataHandler() {
+            @Override public String name() { return "Thankmas Delivery"; }
+            @Override public CompletableFuture<Void> load(Join join) {
+                return deliveries.submit(() -> {
+                    deliveries.loadPlayer(join.uuid(), join.username());
+                    join.holder().putComponent(pointsType, new DeliveryPointsComponent(deliveries, join.uuid()));
+                    return null;
+                });
+            }
+            @Override public CompletableFuture<Void> save(Leave leave) {
+                return deliveries.submit(() -> { deliveries.flushPlayer(leave.uuid()); return null; });
+            }
+        });
         deliveryService = new DeliveryService(assignmentType, thrownPresentType, ownershipType, npcType, pointsType, deliveries);
         getCodecRegistry(Interaction.CODEC).register("thankmasDeliveryNpcUse",
             acorn.thankmasdelivery.interaction.DeliveryNpcInteraction.class,
@@ -103,7 +120,7 @@ public class ThankmasDeliveryPlugin extends JavaPlugin {
             acorn.thankmasdelivery.interaction.InspectParcelInteraction.class,
             acorn.thankmasdelivery.interaction.InspectParcelInteraction.codec(deliveryService));
 
-        getEntityStoreRegistry().registerSystem(new DeliveryPlayerInitSystem(movementStateType, pointsType, deliveries));
+        getEntityStoreRegistry().registerSystem(new DeliveryPlayerInitSystem(movementStateType));
         getEntityStoreRegistry().registerSystem(new DeliveryParcelRemovalSystem(deliveryService, thrownPresentType));
         getEntityStoreRegistry().registerSystem(new DeliveryNpcTrackingSystem(deliveryService, npcType));
         getEntityStoreRegistry().registerSystem(new DeliveryNpcRemovalSystem(deliveryService, npcType));

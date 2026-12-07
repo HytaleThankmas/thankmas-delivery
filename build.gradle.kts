@@ -13,7 +13,9 @@ hytale {
 
     bundleDependencies = true
     includesAssetPack = true
-    // serverVersion inherited from hytaleWorkspace
+    serverVersion = "0.8.0-pre.8"
+
+    depends("Melodic:ThankmasNet", ">=1.0.1")
 
     depends("Hytale:EntityModule", "*")
     depends("Hytale:InteractionModule", "*")
@@ -35,4 +37,25 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(25)
     }
+}
+
+repositories {
+    mavenCentral()
+    maven { url = uri("https://maven.hytale.com/pre-release") }
+    maven { url = uri("https://gitlab.melodicalbuild.com/api/v4/projects/72/packages/maven") }
+}
+
+dependencies {
+    compileOnly("com.hypixel.hytale:Server:0.8.0-pre.8")
+    compileOnly("com.melodic:ThankmasNet:1.0.1")
+    testImplementation("com.hypixel.hytale:Server:0.8.0-pre.8")
+    testImplementation("com.melodic:ThankmasNet:1.0.1")
+    testImplementation("org.mockito:mockito-core:5.21.0")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    systemProperty("java.util.logging.manager", "com.hypixel.hytale.logger.backend.HytaleLogManager")
 }

@@ -9,6 +9,8 @@ import acorn.thankmasdelivery.npc.DeliveryDialogue.Outcome;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.hypixel.hytale.logger.HytaleLogger;
 
 import java.io.IOException;
@@ -38,12 +40,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.function.IntUnaryOperator;
+import com.melodic.thankmasnet.ThankmasNet;
 
-/**
- * Saves player scores and recipient settings. Active deliveries and parcel choices
- * information and statuses cleared when the player leaves or the server restarts.
- * DeliveryActions saves files in the background
- */
+/** Player progress, recipient configuration, and active delivery sessions. */
 public final class DeliveryStore {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     public record Offers(UUID token, List<DeliveryOption> options, List<Integer> bonusPoints, List<Destination> recipients) {
@@ -115,7 +115,7 @@ public final class DeliveryStore {
             Objects.requireNonNull(identity);
             Objects.requireNonNull(option);
             Objects.requireNonNull(recipient);
-            // Tests and old saved runs have no selected offer slot; use their base effect points.
+            // Infer difficulty when no offer slot is specified.
             if (difficulty == 0) {
                 difficulty = option.effects().contains(DeliveryEffect.BLINDNESS) ? 3
                     : option.points() <= 4 ? 1 : option.points() <= 9 ? 2 : 3;
@@ -148,6 +148,8 @@ public final class DeliveryStore {
     private static final Gson JOURNAL_JSON = new Gson();
     private static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
     private int writesSinceCheckpoint;
+    private final DeliveryDatabase database;
+    private final Map<UUID, Integer> balances = new HashMap<>();
     private boolean journalPoisoned;
 
     public <T> CompletableFuture<T> submit(Supplier<T> action) {
@@ -169,12 +171,13 @@ public final class DeliveryStore {
     }
     private final Path file;
     private volatile Snapshot state;
-    // Saved history never contains a live delivery. These maps contain only this server session.
+    // Active deliveries and offers are session-only.
     private final Map<UUID, Offers> sessionOffers = new HashMap<>();
     private final ConcurrentMap<UUID, Profile> sessionProfiles = new ConcurrentHashMap<>();
 
-    /** Loads saved progress, then applies any newer changes from file. */
-    public DeliveryStore(Path file) {
+    /** Loads recipient configuration and replays its journal. */
+    public DeliveryStore(Path file, DeliveryDatabase database) {
+        this.database = Objects.requireNonNull(database);
         this.file = file.toAbsolutePath();
         try {
             Snapshot best = null;
@@ -203,27 +206,24 @@ public final class DeliveryStore {
                 LOGGER.atSevere().log("Recovering delivery snapshot from %s at revision %s. Check matching world backup; recent progress may have rolled back.", selected, state.revision);
             }
             replayJournal();
-            discardLegacyDeliveries();
-            // Checkpoint before accepting new score changes.
+            state = new Snapshot(1, Map.of(), state.recipients, state.revision);
             checkpoint();
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
     }
 
-    private void discardLegacyDeliveries() {
-        Map<UUID, Profile> players = new HashMap<>(state.players);
-        for (Profile p : state.players.values()) {
-            players.put(p.owner, new Profile(p.owner, p.name, p.talked,
-                p.active == null ? p.outcome : Outcome.ABANDONED, p.score, null, p.lastFinished, null));
-        }
-        state = nextState(Map.copyOf(players), state.recipients);
-    }
-
     private Snapshot readSnapshot(Path source) throws IOException {
-        Snapshot snapshot = JSON.fromJson(Files.readString(source), Snapshot.class);
+        Snapshot snapshot = JSON.fromJson(configurationJson(Files.readString(source)), Snapshot.class);
         validate(snapshot);
         return snapshot;
+    }
+
+    /** Excludes player records from local configuration. */
+    private static JsonObject configurationJson(String json) {
+        JsonObject configuration = JsonParser.parseString(json).getAsJsonObject();
+        configuration.add("players", new JsonObject());
+        return configuration;
     }
 
     private static void validate(Snapshot snapshot) throws IOException {
@@ -262,7 +262,7 @@ public final class DeliveryStore {
                 continue;
             }
             final Change change;
-            try { change = JOURNAL_JSON.fromJson(line, Change.class); }
+            try { change = JOURNAL_JSON.fromJson(configurationJson(line), Change.class); }
             catch (RuntimeException invalid) {
                 throw new IOException("Corrupt delivery journal; restore a matching backup", invalid);
             }
@@ -281,6 +281,39 @@ public final class DeliveryStore {
             Snapshot next = new Snapshot(1, Map.copyOf(players), Map.copyOf(recipients), change.revision);
             validate(next); state = next;
         }
+    }
+
+    /** Loads after ThankmasNet acquires the player session, off the world thread. */
+    public synchronized void loadPlayer(UUID owner, String name) {
+        DeliveryDatabase.Player loaded = database.load(owner, name);
+        Map<UUID, Profile> players = new HashMap<>(state.players);
+        players.put(owner, loaded.profile());
+        state = nextState(Map.copyOf(players), state.recipients);
+        sessionProfiles.remove(owner);
+        sessionOffers.remove(owner);
+        balances.put(owner, loaded.points());
+    }
+
+    public synchronized int points(UUID owner) {
+        Integer value = balances.get(owner);
+        if (value == null) throw new IllegalStateException("Delivery data has not loaded for " + owner);
+        return value;
+    }
+
+    /** Updates the cached balance and queues persistence. */
+    public synchronized int updatePoints(UUID owner, IntUnaryOperator update) {
+        int next = Math.max(0, update.applyAsInt(points(owner)));
+        balances.put(owner, next);
+        ThankmasNet.get().trackWrite(owner, submit(() -> { flushPlayer(owner); return null; }))
+            .whenComplete((ignored, error) -> {
+                if (error != null) LOGGER.atSevere().withCause(error).log("Could not persist delivery points for %s; leave will retry", owner);
+            });
+        return next;
+    }
+
+    public synchronized void flushPlayer(UUID owner) {
+        Profile saved = state.players.get(owner);
+        if (saved != null) database.save(persistentProfile(saved), points(owner));
     }
 
     public Profile profile(UUID owner, String name) {
@@ -360,7 +393,7 @@ public final class DeliveryStore {
         return List.copyOf(result);
     }
 
-    /** Immediately cancels a player's session without waiting for disk or the save executor. */
+    /** Clears active deliveries and offers. */
     public synchronized void leave(UUID owner) {
         sessionOffers.remove(owner);
         sessionProfiles.remove(owner);
@@ -400,7 +433,6 @@ public final class DeliveryStore {
     }
 
     private Destination randomRecipient(Set<String> eligible) {
-        // Usually only a few configured NPCs are loaded in the courier's world.
         List<Destination> reachable = eligible.stream().map(state.recipients::get)
             .filter(Objects::nonNull).filter(destination -> !destination.disabled).toList();
         if (reachable.isEmpty()) {
@@ -455,7 +487,7 @@ public final class DeliveryStore {
     }
 
     private void remember(UUID owner, Profile profile) {
-        // Starting, dropping, and cancelling parcels must not copy every player's saved history.
+        // Session changes avoid copying saved profiles.
         sessionProfiles.put(owner, profile);
     }
 
@@ -515,11 +547,16 @@ public final class DeliveryStore {
         UUID owner = next.owner;
         Profile saved = persistentProfile(next);
         if (!saved.equals(state.players.get(owner))) {
+            Profile previous = state.players.get(owner);
+            long earned = Math.max(0, saved.score - (previous == null ? 0 : previous.score));
+            int newBalance = (int) Math.min(Integer.MAX_VALUE, (long) points(owner) + earned);
+            database.save(saved, newBalance);
+            balances.put(owner, newBalance);
             Map<UUID, Profile> players = new HashMap<>(state.players);
             players.put(owner, saved);
-            commit(nextState(Map.copyOf(players), state.recipients));
+            state = nextState(Map.copyOf(players), state.recipients);
         }
-        // Publish the live view only after the durable write succeeds.
+        // Publish after persistence succeeds.
         remember(owner, next);
     }
 
@@ -557,7 +594,7 @@ public final class DeliveryStore {
                 old.hint, old.entityId, old.worldId, true, old.celebrationEmote, old.bonusPoints));
         }
         List<Profile> affected = assignmentsFor(id);
-        // Keep the NPC change and the visible game state unchanged if its save fails.
+        // Persist before cancelling affected deliveries.
         commit(nextState(state.players, Map.copyOf(recipients)));
         for (Profile p : affected) {
             finish(p.owner, p.name, p.active.identity.assignmentId(), Outcome.ABANDONED,
@@ -566,7 +603,7 @@ public final class DeliveryStore {
         return affected.size();
     }
 
-    // Append and flush the change before publishing it. A failed save leaves the visible score unchanged.
+    // Flush recipient changes before publishing them.
     private void commit(Snapshot proposed) {
         if (journalPoisoned) {
             throw new IllegalStateException("Delivery storage requires restart/repair after an incomplete failed write.");
@@ -574,15 +611,12 @@ public final class DeliveryStore {
         long start = System.nanoTime();
         Snapshot next = new Snapshot(1, proposed.players, proposed.recipients, state.revision + 1);
         Map<UUID, Profile> players = new HashMap<UUID, Profile>();
-        next.players.forEach((id, p) -> { if (!p.equals(state.players.get(id))) {
-                players.put(id, p);
-            } });
         Map<String, Destination> recipients = new HashMap<String, Destination>();
         next.recipients.forEach((id, d) -> { if (!d.equals(state.recipients.get(id))) {
                 recipients.put(id, d);
             } });
         Set<String> removed = new HashSet<>(state.recipients.keySet()); removed.removeAll(next.recipients.keySet());
-        // Journal entries contain only changed records; checkpoints contain the complete saved state.
+        // Journal deltas are compacted into snapshots.
         byte[] bytes = (JOURNAL_JSON.toJson(new Change(next.revision, players, recipients, removed)) + "\n").getBytes(StandardCharsets.UTF_8);
         Path journal = sibling(".journal");
         try {
@@ -633,14 +667,14 @@ public final class DeliveryStore {
     private void writeSnapshot(Path target, Snapshot snapshot) throws IOException {
         Path temporary = target.resolveSibling(target.getFileName() + ".writing");
         try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE)) {
-            writeAll(channel, JSON.toJson(snapshot).getBytes(StandardCharsets.UTF_8)); channel.force(true);
+            writeAll(channel, JSON.toJson(new Snapshot(1, Map.of(), snapshot.recipients, snapshot.revision)).getBytes(StandardCharsets.UTF_8)); channel.force(true);
         }
         Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 
     private void checkpoint() throws IOException {
         Files.createDirectories(file.getParent());
-        // Both snapshots must reach disk before old journal entries can be discarded.
+        // Flush both snapshots before truncating the journal.
         writeSnapshot(sibling(".bak"), state);
         writeSnapshot(file, state);
         try (FileChannel channel = FileChannel.open(sibling(".journal"), StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
