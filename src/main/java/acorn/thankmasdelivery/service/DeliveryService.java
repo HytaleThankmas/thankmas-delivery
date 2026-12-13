@@ -648,7 +648,7 @@ public final class DeliveryService {
         if (run == null) {
             return "No active parcel. Talk to the dispatcher to start a delivery.";
         }
-        return destinationText(run.recipient()) + ". Press F near the recipient or throw the parcel at them.";
+        return destinationText(run.recipient()) + "\nPress F near the recipient or throw the parcel at them.";
     }
 
     public String deliverTo(PlayerRef player, Ref<EntityStore> npc) {

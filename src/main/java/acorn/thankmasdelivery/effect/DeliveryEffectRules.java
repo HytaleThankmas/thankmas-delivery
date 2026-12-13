@@ -33,7 +33,6 @@ public final class DeliveryEffectRules {
             registerIncompatiblePair(changingSpeed, DeliveryEffect.HEAVY);
             registerIncompatiblePair(changingSpeed, DeliveryEffect.DASH_ONLY);
         }
-        registerIncompatiblePair(DeliveryEffect.SLIPPERY, DeliveryEffect.DASH_ONLY);
         registerIncompatiblePair(DeliveryEffect.BUTTERFINGERS, DeliveryEffect.STICKY_GLOVES);
         registerIncompatiblePair(DeliveryEffect.BOUNCY_PRESENT, DeliveryEffect.STICKY_GLOVES);
     }

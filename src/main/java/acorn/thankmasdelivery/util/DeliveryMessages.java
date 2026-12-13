@@ -77,8 +77,8 @@ public final class DeliveryMessages {
     }
 
     public static String destinationText(String recipientName, String hint) {
-        String location = hint == null || hint.isBlank() ? "in an Unknown Location" : hint.strip();
-        return "Delivery to " + recipientName + " who can be found " + location;
+        String location = hint == null || hint.isBlank() ? "Location unknown" : hint.strip();
+        return "Delivery to " + recipientName + " - " + location;
     }
 
     private static String categoryColor(DeliveryEffectCategory category) {

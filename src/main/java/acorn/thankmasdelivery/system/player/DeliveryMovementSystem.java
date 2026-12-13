@@ -24,7 +24,6 @@ import com.hypixel.hytale.server.core.entity.movement.MovementStatesComponent;
 import com.hypixel.hytale.server.core.modules.entity.damage.DeathComponent;
 import com.hypixel.hytale.server.core.modules.entity.player.PlayerSystems;
 import com.hypixel.hytale.server.core.modules.physics.component.Velocity;
-import com.hypixel.hytale.server.core.modules.splitvelocity.VelocityConfig;
 import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 import org.joml.Vector3d;
@@ -36,14 +35,6 @@ public final class DeliveryMovementSystem extends EntityTickingSystem<EntityStor
     private static final Set<Dependency<EntityStore>> DEPENDENCIES = Set.of(
         new SystemDependency<>(Order.AFTER, PlayerSystems.ProcessPlayerInput.class, OrderPriority.CLOSEST)
     );
-
-    private static final VelocityConfig SKID = new VelocityConfig();
-    static {
-        SKID.setGroundResistance(0.98f);
-        SKID.setGroundResistanceMax(0.98f);
-        SKID.setAirResistance(0.94f);
-        SKID.setAirResistanceMax(0.94f);
-    }
 
     private final ComponentType<EntityStore, DeliveryAssignmentState> assignmentType;
     private final ComponentType<EntityStore, DeliveryMovementState> movementStateType;
@@ -95,9 +86,6 @@ public final class DeliveryMovementSystem extends EntityTickingSystem<EntityStor
                 : DeliveryMovementRules.unstableMultiplier(state.elapsedSeconds);
             DeliveryCarrierEffects.setSpeed(chunk.getReferenceTo(index), assignment, multiplier, commandBuffer);
         }
-        if (assignment.has(DeliveryEffect.SLIPPERY)) {
-            applySkid(state, flags, motion, moving, velocity);
-        }
         boolean startedJump = state.startedJumping(flags.jumping);
         boolean landed = state.landed(flags.onGround);
         MovementManager manager = commandBuffer.getComponent(chunk.getReferenceTo(index), MovementManager.getComponentType());
@@ -108,20 +96,5 @@ public final class DeliveryMovementSystem extends EntityTickingSystem<EntityStor
         if (impulse != 0) {
             velocity.addInstruction(new Vector3d(0, impulse, 0), null, ChangeVelocityType.Add);
         }
-    }
-
-    private static void applySkid(DeliveryMovementState state, MovementStates flags, Vector3d motion,
-        boolean moving, Velocity velocity) {
-        double speed = Math.hypot(state.lastMotionX, state.lastMotionZ);
-        boolean sharpTurn = state.lastMotionX * motion.x + state.lastMotionZ * motion.z
-            < 0.5 * speed * Math.hypot(motion.x, motion.z);
-        if (state.wasMoving && flags.onGround && !flags.jumping && (!moving || sharpTurn)) {
-            double scale = 1.1 * Math.min(1, 8 / Math.max(0.1, speed));
-            velocity.addInstruction(new Vector3d(state.lastMotionX * scale, 0, state.lastMotionZ * scale),
-                SKID, ChangeVelocityType.Set);
-        }
-        state.wasMoving = moving && flags.onGround;
-        state.lastMotionX = moving ? motion.x : 0;
-        state.lastMotionZ = moving ? motion.z : 0;
     }
 }
