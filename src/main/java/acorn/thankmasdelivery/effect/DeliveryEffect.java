@@ -89,12 +89,6 @@ public enum DeliveryEffect {
         DeliveryEffectCategory.POSITIVE,
         null
     ),
-    SLIPPERY(
-        "Slippery",
-        "Makes you skid when stopping or turning sharply on the ground.",
-        DeliveryEffectCategory.NEUTRAL,
-        null
-    ),
     UNSTABLE_KNEECAPS(
         "Unstable Kneecaps",
         "Alternates between 50% extra speed and 40% reduced speed every five seconds.",

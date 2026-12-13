@@ -2,7 +2,6 @@ package acorn.thankmasdelivery.persistence;
 
 import acorn.thankmasdelivery.npc.DeliveryDialogue.Outcome;
 import com.melodic.thankmasnet.Db;
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.UUID;
 
@@ -13,47 +12,43 @@ public final class DeliveryDatabase {
     public DeliveryDatabase(Db db) {
         this.db = db;
         db.migrate("thankmasdelivery", getClass().getClassLoader(), "db/thankmasdelivery/V1__players.sql",
-            "db/thankmasdelivery/V2__zero_default_points.sql");
+            "db/thankmasdelivery/V2__zero_default_points.sql",
+            "db/thankmasdelivery/V3__player_session.sql");
     }
 
-    public record Player(DeliveryStore.Profile profile, int points) { }
+    public record Player(DeliveryStore.Profile profile, int points, UUID sessionId) { }
 
-    private static void insert(Connection connection, DeliveryStore.Profile p) throws SQLException {
-        try (var statement = connection.prepareStatement("""
-            INSERT INTO td_players(owner, name, talked, outcome, score, last_finished, points)
-            VALUES (?, ?, ?, ?, ?, ?, 0) ON CONFLICT (owner) DO NOTHING
-            """)) {
-            statement.setObject(1, p.owner());
-            statement.setString(2, p.name());
-            statement.setBoolean(3, p.talked());
-            statement.setString(4, p.outcome().name());
-            statement.setLong(5, p.score());
-            statement.setObject(6, p.lastFinished());
-            statement.executeUpdate();
-        }
+    static final class ExpiredSessionException extends IllegalStateException {
+        ExpiredSessionException(UUID owner) { super("Delivery session expired for " + owner); }
     }
 
+    /** ThankmasNet owns the login. Claim the row and read its balance in the same statement. */
     public Player load(UUID owner, String name) {
+        UUID sessionId = UUID.randomUUID();
         return db.transaction(connection -> {
-            insert(connection, new DeliveryStore.Profile(owner, name, false, Outcome.NONE, 0, null, null, null));
-            try (var statement = connection.prepareStatement("SELECT * FROM td_players WHERE owner = ?")) {
+            try (var statement = connection.prepareStatement("""
+                INSERT INTO td_players(owner, name, session_id) VALUES (?, ?, ?)
+                ON CONFLICT (owner) DO UPDATE SET name = EXCLUDED.name, session_id = EXCLUDED.session_id
+                RETURNING talked, outcome, score, last_finished, points
+                """)) {
                 statement.setObject(1, owner);
+                statement.setString(2, name);
+                statement.setObject(3, sessionId);
                 try (var rows = statement.executeQuery()) {
                     if (!rows.next()) throw new SQLException("Delivery player disappeared: " + owner);
                     return new Player(new DeliveryStore.Profile(owner, name, rows.getBoolean("talked"),
                         Outcome.valueOf(rows.getString("outcome")), rows.getLong("score"), null,
-                        rows.getObject("last_finished", UUID.class), null), rows.getInt("points"));
+                        rows.getObject("last_finished", UUID.class), null), rows.getInt("points"), sessionId);
                 }
             }
         });
     }
 
-    public void save(DeliveryStore.Profile profile, int points) {
+    public void save(DeliveryStore.Profile profile, int points, UUID sessionId) {
         db.transaction(connection -> {
-            insert(connection, profile);
             try (var statement = connection.prepareStatement("""
                 UPDATE td_players SET name = ?, talked = ?, outcome = ?, score = ?,
-                    last_finished = ?, points = ? WHERE owner = ?
+                    last_finished = ?, points = ? WHERE owner = ? AND session_id = ?
                 """)) {
                 statement.setString(1, profile.name());
                 statement.setBoolean(2, profile.talked());
@@ -62,7 +57,8 @@ public final class DeliveryDatabase {
                 statement.setObject(5, profile.lastFinished());
                 statement.setInt(6, points);
                 statement.setObject(7, profile.owner());
-                statement.executeUpdate();
+                statement.setObject(8, sessionId);
+                if (statement.executeUpdate() != 1) throw new ExpiredSessionException(profile.owner());
             }
             return null;
         });

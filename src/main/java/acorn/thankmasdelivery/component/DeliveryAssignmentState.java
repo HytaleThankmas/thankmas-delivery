@@ -12,10 +12,9 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.server.core.asset.type.model.config.Model;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
 
-import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 public final class DeliveryAssignmentState implements Component<EntityStore> {
     // These saved fields only undo effects left behind by a crash; they never resume a delivery.
@@ -34,9 +33,7 @@ public final class DeliveryAssignmentState implements Component<EntityStore> {
     ).add()
         .append(
         new KeyedCodec<>("Effects", Codec.STRING_ARRAY),
-        (state, effectNames) -> state.option = new DeliveryOption(Arrays.stream(effectNames)
-        .map(DeliveryEffect::valueOf)
-        .collect(Collectors.toSet())),
+        DeliveryAssignmentState::readSavedEffects,
         state -> state.effects().stream().map(Enum::name).toArray(String[]::new)
     ).add()
         .append(
@@ -94,6 +91,15 @@ public final class DeliveryAssignmentState implements Component<EntityStore> {
         this.ownerId = identity.ownerId();
         this.assignmentId = identity.assignmentId();
         this.option = option;
+    }
+
+    private void readSavedEffects(String[] names) {
+        // Older crash-recovery records may contain only the retired effect.
+        EnumSet<DeliveryEffect> effects = EnumSet.noneOf(DeliveryEffect.class);
+        for (String name : names) {
+            if (!"SLIPPERY".equals(name)) effects.add(DeliveryEffect.valueOf(name));
+        }
+        option = effects.isEmpty() ? null : new DeliveryOption(effects);
     }
 
     public DeliveryIdentity identity() {

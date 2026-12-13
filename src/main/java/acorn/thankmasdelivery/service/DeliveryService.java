@@ -46,6 +46,7 @@ import com.hypixel.hytale.server.core.universe.PlayerRef;
 import com.hypixel.hytale.server.core.universe.world.World;
 import com.hypixel.hytale.server.core.universe.world.storage.ChunkStore;
 import com.hypixel.hytale.server.core.universe.world.storage.EntityStore;
+import com.melodic.thankmasnet.ThankmasNet;
 import org.joml.Vector3d;
 import org.joml.Vector3dc;
 
@@ -67,7 +68,7 @@ import java.util.function.Supplier;
 /**
  * Runs the delivery game: conversations, assignment changes, scoring, and departure.
  * Player/entity changes run on their world thread. Only durable saves go to DeliveryActions.
- * A player lock keeps disconnects from racing a start or a score save.
+ * A player lock protects world changes. The writer never holds it during database work.
  */
 public final class DeliveryService {
     public static final String PRESENT_BLOCK_ID = "Parcel";
@@ -150,6 +151,16 @@ public final class DeliveryService {
         });
     }
 
+    /** Called by the delivery writer. A disconnect can arrive while the login query is running. */
+    public void loadPlayer(PlayerRef player) {
+        if (closing || departingPlayers.contains(player)) throw new IllegalStateException("Player left during login.");
+        deliveries.loadPlayer(player.getUuid(), player.getUsername(), player);
+        if (closing || departingPlayers.contains(player)) {
+            deliveries.disconnect(player);
+            throw new IllegalStateException("Player left during login.");
+        }
+    }
+
     public void joinedWorld(PlayerRef player) {
         departingPlayers.remove(player);
     }
@@ -173,7 +184,10 @@ public final class DeliveryService {
         this.deliveries = deliveries;
         this.actions = new DeliveryActions(deliveries);
         this.recipients = new DeliveryRecipientRegistry(deliveries, actions, DeliveryService::logFailure);
-        retries.scheduleWithFixedDelay(recipients::retryRetirements, RETRY_INTERVAL_SECONDS, RETRY_INTERVAL_SECONDS, TimeUnit.SECONDS);
+        retries.scheduleWithFixedDelay(() -> {
+            recipients.retryRetirements();
+            deliveries.retryFailedDisconnect();
+        }, RETRY_INTERVAL_SECONDS, RETRY_INTERVAL_SECONDS, TimeUnit.SECONDS);
     }
 
     public DeliveryService(
@@ -547,12 +561,14 @@ public final class DeliveryService {
         }
         Ref<EntityStore> reference = player.getReference();
         actions.onWorld(() -> {
-            synchronized (player) {
-                if (closing || departingPlayers.contains(player) || pending.get(id) != ticket || player.getReference() != reference) {
-                    throw new IllegalStateException("You left the delivery world/instance.");
-                }
-                return work.get();
+            if (closing || departingPlayers.contains(player) || pending.get(id) != ticket || player.getReference() != reference) {
+                throw new IllegalStateException("You left the delivery world/instance.");
             }
+            T result = work.get();
+            if (pending.get(id) != ticket && result instanceof DeliveryStore.Offers offers) {
+                deliveries.discardOffers(id, offers);
+            }
+            return result;
         }, world::execute, (result, error) -> {
             if (!pending.remove(id, ticket)) {
                 return;
@@ -632,7 +648,7 @@ public final class DeliveryService {
         if (run == null) {
             return "No active parcel. Talk to the dispatcher to start a delivery.";
         }
-        return destinationText(run.recipient()) + ". Press F near the recipient or throw the parcel at them.";
+        return destinationText(run.recipient()) + "\nPress F near the recipient or throw the parcel at them.";
     }
 
     public String deliverTo(PlayerRef player, Ref<EntityStore> npc) {
@@ -826,19 +842,28 @@ public final class DeliveryService {
     }
 
     public void disconnect(PlayerRef player) {
-        stopForDeparture(player);
+        stopForDeparture(player, true);
     }
 
     public void leftWorld(PlayerRef player) {
-        stopForDeparture(player);
+        stopForDeparture(player, false);
     }
 
-    private void stopForDeparture(PlayerRef player) {
+    private void stopForDeparture(PlayerRef player, boolean disconnect) {
         synchronized (player) {
             departingPlayers.add(player);
+            if (!deliveries.isCurrentPlayer(player)) return;
             conversations.remove(player.getUuid());
             pending.remove(player.getUuid());
-            deliveries.leave(player.getUuid());
+            if (disconnect) {
+                // ThankmasNet skips its save handler if the entity is already invalid.
+                var save = deliveries.disconnect(player);
+                ThankmasNet.get().trackWrite(player.getUuid(), save).whenComplete((ignored, error) -> {
+                    if (error != null) logFailure(error);
+                });
+            } else {
+                deliveries.leave(player.getUuid());
+            }
             DeliveryAssignment assignment = activeAssignments.remove(player.getUuid());
             if (assignment != null) {
                 end(assignment);
@@ -1034,40 +1059,31 @@ public final class DeliveryService {
         return (int) deliveries.profile(player.getUuid(), player.getUsername()).score();
     }
 
-    public boolean addPlayerPoints(PlayerRef player, int amount) {
-        if (player != null && player.getReference() != null && player.getReference().isValid() && pointsType != null) {
-            Ref<EntityStore> ref = player.getReference();
-            DeliveryPointsComponent comp = ref.getStore().getComponent(ref, pointsType);
-            if (comp == null) {
-                comp = new DeliveryPointsComponent(deliveries, player.getUuid());
-                ref.getStore().putComponent(ref, pointsType, comp);
-            }
-            return comp.addPoints(amount);
+    private @Nullable DeliveryPointsComponent pointsForUpdate(PlayerRef player, boolean create) {
+        if (player == null || pointsType == null || !deliveries.isCurrentPlayer(player)) return null;
+        Ref<EntityStore> ref = player.getReference();
+        if (ref == null || !ref.isValid()) return null;
+        DeliveryPointsComponent comp = ref.getStore().getComponent(ref, pointsType);
+        if (comp == null && create) {
+            comp = createPointsComponent(player.getUuid());
+            ref.getStore().putComponent(ref, pointsType, comp);
         }
-        return false;
+        return comp;
+    }
+
+    public boolean addPlayerPoints(PlayerRef player, int amount) {
+        DeliveryPointsComponent comp = pointsForUpdate(player, true);
+        return comp != null && comp.addPoints(amount);
     }
 
     public boolean removePlayerPoints(PlayerRef player, int amount) {
-        if (player != null && player.getReference() != null && player.getReference().isValid() && pointsType != null) {
-            Ref<EntityStore> ref = player.getReference();
-            DeliveryPointsComponent comp = ref.getStore().getComponent(ref, pointsType);
-            if (comp != null) {
-                return comp.removePoints(amount);
-            }
-        }
-        return false;
+        DeliveryPointsComponent comp = pointsForUpdate(player, false);
+        return comp != null && comp.removePoints(amount);
     }
 
     public void setPlayerPoints(PlayerRef player, int amount) {
-        if (player != null && player.getReference() != null && player.getReference().isValid() && pointsType != null) {
-            Ref<EntityStore> ref = player.getReference();
-            DeliveryPointsComponent comp = ref.getStore().getComponent(ref, pointsType);
-            if (comp == null) {
-                comp = new DeliveryPointsComponent(deliveries, player.getUuid());
-                ref.getStore().putComponent(ref, pointsType, comp);
-            }
-            comp.setPoints(amount);
-        }
+        DeliveryPointsComponent comp = pointsForUpdate(player, true);
+        if (comp != null) comp.setPoints(amount);
     }
 
     private void end(DeliveryAssignment assignment) {
