@@ -92,20 +92,22 @@ public class ThankmasDeliveryPlugin extends JavaPlugin {
         DeliveryPointsComponent.setComponentType(pointsType);
         DeliveryStore deliveries = new DeliveryStore(getDataDirectory().resolveSibling(DeliveryPersistenceIds.DATA_DIRECTORY).resolve("deliveries.json"),
             new DeliveryDatabase(ThankmasNet.get().core().db()));
+        deliveryService = new DeliveryService(assignmentType, thrownPresentType, ownershipType, npcType, pointsType, deliveries);
         ThankmasNet.get().registerPlayerData(new PlayerDataHandler() {
             @Override public String name() { return "Thankmas Delivery"; }
             @Override public CompletableFuture<Void> load(Join join) {
                 return deliveries.submit(() -> {
-                    deliveries.loadPlayer(join.uuid(), join.username());
+                    PlayerRef player = join.holder().getComponent(PlayerRef.getComponentType());
+                    if (player == null) throw new IllegalStateException("Missing delivery player on join");
+                    deliveryService.loadPlayer(player);
                     join.holder().putComponent(pointsType, new DeliveryPointsComponent(deliveries, join.uuid()));
                     return null;
                 });
             }
             @Override public CompletableFuture<Void> save(Leave leave) {
-                return deliveries.submit(() -> { deliveries.flushPlayer(leave.uuid()); return null; });
+                return deliveries.disconnect(leave.player());
             }
         });
-        deliveryService = new DeliveryService(assignmentType, thrownPresentType, ownershipType, npcType, pointsType, deliveries);
         getCodecRegistry(Interaction.CODEC).register("thankmasDeliveryNpcUse",
             acorn.thankmasdelivery.interaction.DeliveryNpcInteraction.class,
             acorn.thankmasdelivery.interaction.DeliveryNpcInteraction.codec(deliveryService));

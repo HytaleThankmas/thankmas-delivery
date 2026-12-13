@@ -12,6 +12,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.hypixel.hytale.logger.HytaleLogger;
+import com.hypixel.hytale.server.core.universe.PlayerRef;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -41,7 +43,6 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.function.IntUnaryOperator;
-import com.melodic.thankmasnet.ThankmasNet;
 
 /** Player progress, recipient configuration, and active delivery sessions. */
 public final class DeliveryStore {
@@ -149,13 +150,33 @@ public final class DeliveryStore {
     private static final HytaleLogger LOGGER = HytaleLogger.forEnclosingClass();
     private int writesSinceCheckpoint;
     private final DeliveryDatabase database;
-    private final Map<UUID, Integer> balances = new HashMap<>();
+    private final ConcurrentMap<UUID, DeliveryAccount> accounts = new ConcurrentHashMap<>();
+    private final LinkedHashSet<DeliveryAccount> failedDisconnects = new LinkedHashSet<>();
+    private volatile boolean closing;
     private boolean journalPoisoned;
 
     public <T> CompletableFuture<T> submit(Supplier<T> action) {
         return CompletableFuture.supplyAsync(action, writer);
     }
     public void close() {
+        synchronized (this) {
+            if (closing) return;
+            closing = true;
+            accounts.values().forEach(DeliveryAccount::close);
+        }
+        // Drain queued completions before retrying outstanding balances on the same writer.
+        submit(() -> {
+            for (DeliveryAccount account : accounts.values()) {
+                account.close();
+                try {
+                    flush(account);
+                } catch (RuntimeException error) {
+                    LOGGER.atSevere().withCause(error).log("Failed final delivery save for %s", account.saved().owner());
+                }
+            }
+            accounts.clear();
+            return null;
+        });
         writer.shutdown();
         try {
             if (!writer.awaitTermination(30, TimeUnit.SECONDS)) {
@@ -167,6 +188,7 @@ public final class DeliveryStore {
         synchronized (this) {
             sessionOffers.clear();
             sessionProfiles.clear();
+            failedDisconnects.clear();
         }
     }
     private final Path file;
@@ -284,49 +306,132 @@ public final class DeliveryStore {
     }
 
     /** Loads after ThankmasNet acquires the player session, off the world thread. */
-    public synchronized void loadPlayer(UUID owner, String name) {
+    public void loadPlayer(UUID owner, String name) {
+        loadPlayer(owner, name, null);
+    }
+
+    public void loadPlayer(UUID owner, String name, PlayerRef player) {
+        if (closing) throw new IllegalStateException("Delivery storage is closing.");
+        DeliveryAccount previous = accounts.get(owner);
+        if (previous != null) {
+            previous.close();
+            // Retry an unsuccessful final save before acquiring a new database session.
+            try {
+                flush(previous);
+                evict(previous);
+            } catch (DeliveryDatabase.ExpiredSessionException ignored) {
+                // Another server already owns a newer balance.
+            }
+        }
         DeliveryDatabase.Player loaded = database.load(owner, name);
-        Map<UUID, Profile> players = new HashMap<>(state.players);
-        players.put(owner, loaded.profile());
-        state = nextState(Map.copyOf(players), state.recipients);
-        sessionProfiles.remove(owner);
-        sessionOffers.remove(owner);
-        balances.put(owner, loaded.points());
+        synchronized (this) {
+            leave(owner);
+            accounts.put(owner, new DeliveryAccount(this, player, loaded));
+        }
     }
 
-    public synchronized int points(UUID owner) {
-        Integer value = balances.get(owner);
-        if (value == null) throw new IllegalStateException("Delivery data has not loaded for " + owner);
-        return value;
+    public DeliveryAccount account(UUID owner) {
+        DeliveryAccount account = accounts.get(owner);
+        if (account == null || account.closed()) throw new IllegalStateException("Delivery data has not loaded for " + owner);
+        return account;
     }
 
-    /** Updates the cached balance and queues persistence. */
-    public synchronized int updatePoints(UUID owner, IntUnaryOperator update) {
-        int next = Math.max(0, update.applyAsInt(points(owner)));
-        balances.put(owner, next);
-        ThankmasNet.get().trackWrite(owner, submit(() -> { flushPlayer(owner); return null; }))
-            .whenComplete((ignored, error) -> {
-                if (error != null) LOGGER.atSevere().withCause(error).log("Could not persist delivery points for %s; leave will retry", owner);
+    public int points(UUID owner) { return account(owner).points(); }
+
+    public int updatePoints(UUID owner, IntUnaryOperator update) {
+        return account(owner).updatePoints(update);
+    }
+
+    public void flushPlayer(UUID owner) {
+        DeliveryAccount account = accounts.get(owner);
+        if (account != null) flush(account);
+    }
+
+    void flush(DeliveryAccount account) {
+        if (accounts.get(account.saved().owner()) == account) persist(account, account.saved());
+    }
+
+    private void persist(DeliveryAccount account, Profile saved) {
+        try {
+            account.persist(database, saved);
+        } catch (DeliveryDatabase.ExpiredSessionException expired) {
+            account.close();
+            evict(account);
+            throw expired;
+        }
+    }
+
+    private synchronized void evict(DeliveryAccount account) {
+        UUID owner = account.saved().owner();
+        failedDisconnects.remove(account);
+        if (accounts.remove(owner, account)) leave(owner);
+    }
+
+    public boolean isCurrentPlayer(PlayerRef player) {
+        DeliveryAccount account = accounts.get(player.getUuid());
+        return account != null && !account.closed() && account.belongsTo(player);
+    }
+
+    /** Both disconnect paths share the same save. A late event must never close a new login. */
+    public synchronized CompletableFuture<Void> disconnect(PlayerRef player) {
+        UUID owner = player.getUuid();
+        DeliveryAccount account = accounts.get(owner);
+        if (account == null || !account.belongsTo(player) || closing) return CompletableFuture.completedFuture(null);
+        if (account.finalSave != null && !account.finalSave.isCompletedExceptionally()) return account.finalSave;
+        account.close();
+        leave(owner);
+        failedDisconnects.remove(account);
+        return saveAndEvict(account);
+    }
+
+    private CompletableFuture<Void> saveAndEvict(DeliveryAccount account) {
+        account.finalSave = submit(() -> {
+            try {
+                flush(account);
+                evict(account);
+            } catch (RuntimeException failure) {
+                synchronized (this) {
+                    if (!closing && accounts.get(account.saved().owner()) == account) failedDisconnects.addLast(account);
+                }
+                throw failure;
+            }
+            return null;
+        });
+        return account.finalSave;
+    }
+
+    /** One retry per existing maintenance tick, even after a mass disconnect during an outage. */
+    public synchronized void retryFailedDisconnect() {
+        if (closing || failedDisconnects.isEmpty()) return;
+        DeliveryAccount account = failedDisconnects.removeFirst();
+        if (accounts.get(account.saved().owner()) == account) {
+            saveAndEvict(account).whenComplete((ignored, error) -> {
+                if (error != null) LOGGER.atWarning().withCause(error)
+                    .log("Delivery save retry failed for %s", account.saved().owner());
             });
-        return next;
-    }
-
-    public synchronized void flushPlayer(UUID owner) {
-        Profile saved = state.players.get(owner);
-        if (saved != null) database.save(persistentProfile(saved), points(owner));
+        }
     }
 
     public Profile profile(UUID owner, String name) {
         Profile profile = sessionProfiles.get(owner);
         if (profile == null) {
-            profile = state.players.get(owner);
+            DeliveryAccount account = accounts.get(owner);
+            if (account != null) profile = account.saved();
         }
         return profile != null ? profile : new Profile(owner, name, false, Outcome.NONE, 0, null, null, null);
     }
 
-    public synchronized void talked(UUID owner, String name) {
+    public void talked(UUID owner, String name) {
+        DeliveryAccount account = account(owner);
         Profile p = profile(owner, name);
-        saveProfile(new Profile(owner, name, true, p.outcome, p.score, p.active, p.lastFinished, p.notice));
+        Profile saved = new Profile(owner, name, true, p.outcome, p.score, null, p.lastFinished, null);
+        if (!saved.equals(account.saved())) persist(account, saved);
+        synchronized (this) {
+            if (accounts.get(owner) == account && !account.closed()) {
+                sessionProfiles.computeIfPresent(owner, (id, live) ->
+                    new Profile(owner, name, true, live.outcome, live.score, live.active, live.lastFinished, live.notice));
+            }
+        }
     }
 
     public synchronized Offers offers(UUID owner, String name) {
@@ -341,6 +446,7 @@ public final class DeliveryStore {
     }
 
     public synchronized Offers offers(UUID owner, String name, int dispatcherBonus, Set<String> eligible) {
+        account(owner);
         Profile p = profile(owner, name);
         if (p.active != null) {
             throw new IllegalStateException("Finish your current delivery first.");
@@ -399,7 +505,12 @@ public final class DeliveryStore {
         sessionProfiles.remove(owner);
     }
 
+    public synchronized void discardOffers(UUID owner, Offers offers) {
+        sessionOffers.remove(owner, offers);
+    }
+
     public synchronized Run begin(UUID owner, String name, UUID offerToken, int index, Set<String> eligible) {
+        if (account(owner).completing) throw new IllegalStateException("Please wait for your delivery to finish.");
         Profile p = profile(owner, name);
         Offers offers = sessionOffers.get(owner);
         if (p.active != null || offers == null || !offers.token.equals(offerToken) || index < 1 || index > DeliveryOption.CHOICE_COUNT) {
@@ -419,6 +530,7 @@ public final class DeliveryStore {
 
     /** Starts an admin test that uses normal delivery rules but never awards points. */
     public synchronized Run beginTest(UUID owner, String name, DeliveryOption option, Set<String> eligible) {
+        if (account(owner).completing) throw new IllegalStateException("Please wait for your delivery to finish.");
         Profile p = profile(owner, name);
         if (p.active != null) {
             throw new IllegalStateException("Stop your current delivery with /parcel stop before starting a test.");
@@ -441,49 +553,63 @@ public final class DeliveryStore {
         return reachable.get(ThreadLocalRandom.current().nextInt(reachable.size()));
     }
 
-    public synchronized boolean finishAtRecipient(UUID owner, String name, UUID assignment, String recipient) {
+    public boolean finishAtRecipient(UUID owner, String name, UUID assignment, String recipient) {
         return finishAtRecipient(owner, name, assignment, recipient, 0);
     }
 
-    public synchronized boolean finishAtRecipient(UUID owner, String name, UUID assignment, String recipient, int bonusPoints) {
-        Profile p = profile(owner, name);
-        if (p.active == null || !p.active.recipient.id.equals(recipient)) {
-            return false;
-        }
-        Destination current = state.recipients.get(recipient);
-        if (current == null || current.disabled) {
-            return false;
-        }
-        return finish(owner, name, assignment, Outcome.COMPLETED, bonusPoints, null);
+    public boolean finishAtRecipient(UUID owner, String name, UUID assignment, String recipient, int bonusPoints) {
+        return recipient != null && finish(owner, name, assignment, Outcome.COMPLETED, bonusPoints, null, recipient);
     }
 
-    public synchronized boolean finish(UUID owner, String name, UUID assignment, Outcome outcome) {
+    public boolean finish(UUID owner, String name, UUID assignment, Outcome outcome) {
         return finish(owner, name, assignment, outcome, 0, null);
     }
-    public synchronized boolean finish(UUID owner, String name, UUID assignment, Outcome outcome, String notice) {
+    public boolean finish(UUID owner, String name, UUID assignment, Outcome outcome, String notice) {
         return finish(owner, name, assignment, outcome, 0, notice);
     }
-    public synchronized boolean finish(UUID owner, String name, UUID assignment, Outcome outcome, int bonusPoints) {
+    public boolean finish(UUID owner, String name, UUID assignment, Outcome outcome, int bonusPoints) {
         return finish(owner, name, assignment, outcome, bonusPoints, null);
     }
-    public synchronized boolean finish(UUID owner, String name, UUID assignment, Outcome outcome, int bonusPoints, String notice) {
+    public boolean finish(UUID owner, String name, UUID assignment, Outcome outcome, int bonusPoints, String notice) {
+        return finish(owner, name, assignment, outcome, bonusPoints, notice, null);
+    }
+
+    private boolean finish(UUID owner, String name, UUID assignment, Outcome outcome, int bonusPoints,
+                           String notice, String recipient) {
         if (outcome == Outcome.NONE) {
             throw new IllegalArgumentException("A delivery must have a final outcome");
         }
-        Profile p = profile(owner, name);
-        if (p.active == null || !p.active.identity.assignmentId().equals(assignment)) {
-            return false;
+        DeliveryAccount account;
+        Profile ended;
+        synchronized (this) {
+            Profile p = profile(owner, name);
+            if (p.active == null || !p.active.identity.assignmentId().equals(assignment)) return false;
+            if (recipient != null) {
+                Destination current = state.recipients.get(recipient);
+                if (!p.active.recipient.id.equals(recipient) || current == null || current.disabled) return false;
+            }
+            account = account(owner);
+            if (outcome == Outcome.ABANDONED) {
+                // If a completion already started, its commit wins. Never restore a cancelled run on failure.
+                remember(owner, new Profile(owner, name, p.talked, outcome, p.score, null, assignment, notice));
+                return !account.completing;
+            }
+            if (account.completing) return false;
+            int finalBonus = Math.max(p.active.bonusPoints(), bonusPoints);
+            long earned = (long) p.active.option.points() + finalBonus;
+            long score = p.active.testMode ? p.score : Math.addExact(p.score, earned);
+            ended = new Profile(owner, name, p.talked, outcome, score, null, assignment, notice);
+            account.completing = true;
         }
-        int finalBonus = Math.max(p.active.bonusPoints(), bonusPoints);
-        long earned = Math.addExact((long) p.active.option.points(), (long) finalBonus);
-        long score = outcome == Outcome.COMPLETED && !p.active.testMode ? Math.addExact(p.score, earned) : p.score;
-        Profile ended = new Profile(owner, name, p.talked, outcome, score, null, assignment, notice);
-        if (outcome == Outcome.ABANDONED) {
-            remember(owner, ended);
-        } else {
-            saveProfile(ended);
+        try {
+            persist(account, persistentProfile(ended));
+            synchronized (this) {
+                if (accounts.get(owner) == account && sessionProfiles.containsKey(owner)) remember(owner, ended);
+            }
+            return true;
+        } finally {
+            synchronized (this) { account.completing = false; }
         }
-        return true;
     }
 
     private void remember(UUID owner, Profile profile) {
@@ -512,7 +638,7 @@ public final class DeliveryStore {
         return endRecipient(id, true);
     }
 
-    public synchronized Destination recipient(String id) {
+    public Destination recipient(String id) {
         return state.recipients.get(id);
     }
 
@@ -541,23 +667,6 @@ public final class DeliveryStore {
             recipient.hint, recipient.entityId, recipient.worldId, recipient.disabled, emote, recipient.bonusPoints);
         register(updated);
         return updated;
-    }
-
-    private void saveProfile(Profile next) {
-        UUID owner = next.owner;
-        Profile saved = persistentProfile(next);
-        if (!saved.equals(state.players.get(owner))) {
-            Profile previous = state.players.get(owner);
-            long earned = Math.max(0, saved.score - (previous == null ? 0 : previous.score));
-            int newBalance = (int) Math.min(Integer.MAX_VALUE, (long) points(owner) + earned);
-            database.save(saved, newBalance);
-            balances.put(owner, newBalance);
-            Map<UUID, Profile> players = new HashMap<>(state.players);
-            players.put(owner, saved);
-            state = nextState(Map.copyOf(players), state.recipients);
-        }
-        // Publish after persistence succeeds.
-        remember(owner, next);
     }
 
     public synchronized String takeNotice(UUID owner, String name) {

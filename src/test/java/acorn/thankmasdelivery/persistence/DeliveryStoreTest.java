@@ -21,6 +21,7 @@ import static org.mockito.Mockito.*;
 class DeliveryStoreTest {
     @TempDir Path directory;
     private final UUID owner = UUID.randomUUID();
+    private final UUID session = UUID.randomUUID();
     private final DeliveryDatabase database = mock(DeliveryDatabase.class);
 
     private DeliveryStore.Profile profile(long score) {
@@ -28,7 +29,7 @@ class DeliveryStoreTest {
     }
 
     private DeliveryStore open(long score, int balance) {
-        when(database.load(owner, "Blitz")).thenReturn(new DeliveryDatabase.Player(profile(score), balance));
+        when(database.load(owner, "Blitz")).thenReturn(new DeliveryDatabase.Player(profile(score), balance, session));
         var store = new DeliveryStore(directory.resolve("deliveries.json"), database);
         store.loadPlayer(owner, "Blitz");
         return store;
@@ -49,9 +50,9 @@ class DeliveryStoreTest {
             assertTrue(store.finishAtRecipient(owner, "Blitz", run.identity().assignmentId(), "recipient"));
             assertEquals(100 + earned, store.profile(owner, "Blitz").score());
             assertEquals(7 + earned, store.points(owner));
-            verify(database).save(argThat(p -> p.score() == 100 + earned && p.outcome() == Outcome.COMPLETED), eq(7 + earned));
+            verify(database).save(argThat(p -> p.score() == 100 + earned && p.outcome() == Outcome.COMPLETED), eq(7 + earned), eq(session));
             assertFalse(store.finishAtRecipient(owner, "Blitz", run.identity().assignmentId(), "recipient"));
-            verify(database, times(1)).save(any(), anyInt());
+            verify(database, times(1)).save(any(), anyInt(), any());
         } finally { store.close(); }
     }
 
@@ -59,7 +60,7 @@ class DeliveryStoreTest {
         var store = open(100, 7);
         try {
             var run = begin(store);
-            doThrow(new IllegalStateException("database unavailable")).when(database).save(any(), anyInt());
+            doThrow(new IllegalStateException("database unavailable")).when(database).save(any(), anyInt(), any());
             assertThrows(IllegalStateException.class,
                 () -> store.finishAtRecipient(owner, "Blitz", run.identity().assignmentId(), "recipient"));
             assertEquals(100, store.profile(owner, "Blitz").score());
@@ -72,7 +73,7 @@ class DeliveryStoreTest {
         var store = open(100, 7);
         try {
             begin(store);
-            when(database.load(owner, "Blitz")).thenReturn(new DeliveryDatabase.Player(profile(150), 0));
+            when(database.load(owner, "Blitz")).thenReturn(new DeliveryDatabase.Player(profile(150), 0, UUID.randomUUID()));
             store.loadPlayer(owner, "Blitz");
             assertEquals(150, store.profile(owner, "Blitz").score());
             assertEquals(0, store.points(owner));
@@ -100,12 +101,15 @@ class DeliveryStoreTest {
             assertTrue(component.removePoints(7));
             assertFalse(component.removePoints(1));
             assertEquals(0, cloned.getPoints());
+            store.submit(() -> null).join();
             assertTrue(cloned.addPoints(5));
             assertEquals(5, component.getPoints());
+            store.submit(() -> null).join();
             component.setPoints(-1);
             store.submit(() -> null).join();
             assertEquals(0, store.points(owner));
-            verify(database, atLeastOnce()).save(argThat(p -> p.score() == 100), eq(0));
+            verify(database, times(2)).save(argThat(p -> p.score() == 100), eq(0), eq(session));
+            verify(database).save(any(), eq(5), eq(session));
             verify(net, times(3)).trackWrite(eq(owner), any());
         } finally { store.close(); }
     }
@@ -116,12 +120,12 @@ class DeliveryStoreTest {
             var net = mock(ThankmasNet.class);
             when(net.trackWrite(any(), any())).thenAnswer(call -> call.getArgument(1));
             staticNet.when(ThankmasNet::get).thenReturn(net);
-            doThrow(new IllegalStateException("database unavailable")).when(database).save(any(), anyInt());
+            doThrow(new IllegalStateException("database unavailable")).when(database).save(any(), anyInt(), any());
             new DeliveryPointsComponent(store, owner).addPoints(5);
             store.submit(() -> null).join();
-            doNothing().when(database).save(any(), anyInt());
+            doNothing().when(database).save(any(), anyInt(), any());
             store.submit(() -> { store.flushPlayer(owner); return null; }).join();
-            verify(database, times(2)).save(any(), eq(12));
+            verify(database, times(2)).save(any(), eq(12), eq(session));
         } finally { store.close(); }
     }
 
@@ -138,7 +142,7 @@ class DeliveryStoreTest {
         try {
             verifyNoInteractions(database);
             var fresh = new DeliveryStore.Profile(owner, "Blitz", false, Outcome.NONE, 0, null, null, null);
-            when(database.load(owner, "Blitz")).thenReturn(new DeliveryDatabase.Player(fresh, 0));
+            when(database.load(owner, "Blitz")).thenReturn(new DeliveryDatabase.Player(fresh, 0, session));
             store.loadPlayer(owner, "Blitz");
             assertEquals(0, store.profile(owner, "Blitz").score());
             assertEquals(0, store.points(owner));
