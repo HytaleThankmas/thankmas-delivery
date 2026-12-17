@@ -8,6 +8,7 @@ import com.hypixel.hytale.component.Ref;
 import com.hypixel.hytale.server.core.asset.type.entityeffect.config.EntityEffect;
 import com.hypixel.hytale.server.core.asset.type.entityeffect.config.RemovalBehavior;
 import com.hypixel.hytale.server.core.asset.type.model.config.Model;
+import com.hypixel.hytale.server.core.asset.type.model.config.ModelAsset;
 import com.hypixel.hytale.server.core.cosmetics.CosmeticsModule;
 import com.hypixel.hytale.server.core.entity.effect.EffectControllerComponent;
 import com.hypixel.hytale.server.core.modules.entity.component.BoundingBox;
@@ -29,9 +30,12 @@ public final class DeliveryTransformationEffects {
             return;
         }
         Model model = component.getModel();
+        if (DeliveryForms.MODEL_IDS.contains(model.getModelAssetId())) {
+            return;
+        }
         state.previousModel = model.toReference();
         EntityScaleComponent scale = accessor.getComponent(ref, EntityScaleComponent.getComponentType());
-        float savedScale = scale == null ? state.previousModel.getScale() : scale.getScale();
+        float savedScale = scale == null ? model.getScale() : scale.getScale();
         state.previousScale = (savedScale > 0 && Float.isFinite(savedScale)) ? savedScale : 1f;
     }
 
@@ -64,25 +68,33 @@ public final class DeliveryTransformationEffects {
 
         if (skin != null) {
             // restore model and notify wardrobe
-            boolean restoredPrevious = false;
-            if (state.previousModel != null) {
+            Model restoredModel = null;
+            if (state.previousModel != null && !"Player".equals(state.previousModel.getModelAssetId())) {
                 try {
-                    Model model = state.previousModel.toModel();
-                    if (model != null) {
-                        accessor.putComponent(ref, ModelComponent.getComponentType(), new ModelComponent(model));
-                        restoredPrevious = true;
-                    }
+                    restoredModel = state.previousModel.toModel();
                 } catch (Exception ignored) {
                 }
             }
-            if (!restoredPrevious) {
+            if (restoredModel == null && skin.getPlayerSkin() != null) {
                 try {
-                    Model playerModel = CosmeticsModule.get().createModel(skin.getPlayerSkin(), restoredScale);
-                    if (playerModel != null) {
-                        accessor.putComponent(ref, ModelComponent.getComponentType(), new ModelComponent(playerModel));
-                    }
+                    restoredModel = CosmeticsModule.get().createModel(skin.getPlayerSkin(), restoredScale);
                 } catch (Exception ignored) {
                 }
+            }
+            if (restoredModel == null && state.previousModel != null) {
+                try {
+                    restoredModel = state.previousModel.toModel();
+                } catch (Exception ignored) {
+                }
+            }
+            if (restoredModel == null) {
+                ModelAsset playerAsset = ModelAsset.getAssetMap().getAsset("Player");
+                if (playerAsset != null) {
+                    restoredModel = Model.createScaledModel(playerAsset, restoredScale);
+                }
+            }
+            if (restoredModel != null) {
+                accessor.putComponent(ref, ModelComponent.getComponentType(), new ModelComponent(restoredModel));
             }
             skin.setNetworkOutdated();
             notifyWardrobe(ref, accessor);
@@ -114,7 +126,7 @@ public final class DeliveryTransformationEffects {
 
 
     /**
-     * Notifies the player wardrobe component to rebuild its state for a player
+     * Notifies the player Clothier component to rebuild its state for a player
      *
      * @param ref      the target entity
      * @param accessor the component accessor
@@ -122,15 +134,15 @@ public final class DeliveryTransformationEffects {
     @SuppressWarnings("unchecked")
     private static void notifyWardrobe(Ref<EntityStore> ref, ComponentAccessor<EntityStore> accessor) {
         try {
-            Class<?> compClass = Class.forName("dev.hardaway.wardrobe.impl.player.PlayerWardrobeComponent");
+            Class<?> compClass = Class.forName("com.melodicalbuild.clothier.impl.player.PlayerClothierComponent");
             java.lang.reflect.Method getTypeMethod = compClass.getMethod("getComponentType");
             com.hypixel.hytale.component.ComponentType<EntityStore, ?> compType =
                 (com.hypixel.hytale.component.ComponentType<EntityStore, ?>) getTypeMethod.invoke(null);
             if (compType != null) {
-                Object wardrobeComp = accessor.getComponent(ref, compType);
-                if (wardrobeComp != null) {
+                Object clothierComp = accessor.getComponent(ref, compType);
+                if (clothierComp != null) {
                     java.lang.reflect.Method rebuildMethod = compClass.getMethod("rebuild");
-                    rebuildMethod.invoke(wardrobeComp);
+                    rebuildMethod.invoke(clothierComp);
                 }
             }
         } catch (Throwable ignored) {
